@@ -69,7 +69,7 @@ export function PostListPage() {
 
   return (
     <PageWithSidebar>
-      <header className="mb-10">
+      <header className="mb-8 sm:mb-10">
         <span className="eb-kicker">{activeTag ? '标签' : '索引'}</span>
         <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">
           {activeTag ? activeTag.name : '全部文章'}
@@ -88,14 +88,15 @@ export function PostListPage() {
         </p>
       </header>
 
+      {/* 手机上标签太多时改成横向滑动，避免筛选条把列表推到首屏之外。 */}
       {tags.data && tags.data.length > 0 && (
-        <div className="mb-8 flex flex-wrap items-center gap-2">
+        <div className="no-scrollbar -mx-[var(--gutter)] mb-6 flex flex-nowrap items-center gap-2 overflow-x-auto px-[var(--gutter)] pb-1 sm:mx-0 sm:mb-8 sm:flex-wrap sm:overflow-visible sm:px-0">
           <button
             type="button"
             onClick={() => update({ tag: undefined })}
             aria-pressed={!tag}
             className={cn(
-              'rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
+              'shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
               !tag
                 ? 'bg-brand text-brand-fg shadow-sm'
                 : 'bg-surface text-muted shadow-card hover:text-fg',
@@ -110,7 +111,7 @@ export function PostListPage() {
               onClick={() => update({ tag: t.slug })}
               aria-pressed={tag === t.slug}
               className={cn(
-                'inline-flex items-baseline gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
+                'inline-flex shrink-0 items-baseline gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
                 tag === t.slug
                   ? 'bg-brand text-brand-fg shadow-sm'
                   : 'bg-surface text-muted shadow-card hover:text-fg',
@@ -156,7 +157,7 @@ export function PostListPage() {
         <>
           <PostCollection posts={posts} offset={offset} />
           <Pagination
-            className="mt-12"
+            className="mt-10 sm:mt-12"
             page={meta.page ?? 1}
             totalPages={meta.totalPages ?? 1}
             onChange={(p) => update({ page: p })}

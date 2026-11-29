@@ -180,6 +180,16 @@ export function renderMarkdownHighlighted(md: string): string {
     wrapper.append(button, pre);
   });
 
+  // 表格在窄屏放不下时只在自身范围内横向滚动（手机上尤其常见），
+  // 不包这一层会把整个页面撑出横向滚动条。
+  container.querySelectorAll<HTMLElement>('table').forEach((table) => {
+    if (table.parentElement?.classList.contains('table-scroll')) return;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'table-scroll';
+    table.replaceWith(wrapper);
+    wrapper.append(table);
+  });
+
   return container.innerHTML;
 }
 

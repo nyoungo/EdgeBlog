@@ -10,7 +10,7 @@ export function AboutPage() {
   useMetaDescription(settings.site.description);
 
   return (
-    <div className="container-page py-12">
+    <div className="container-page py-8 sm:py-12">
       <header className="mx-auto max-w-content">
         <span className="eb-kicker">关于</span>
         <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">{about.title}</h1>
@@ -20,7 +20,7 @@ export function AboutPage() {
           </p>
         )}
       </header>
-      <div className="mx-auto mt-10 max-w-content">
+      <div className="mx-auto mt-8 max-w-content sm:mt-10">
         <Prose markdown={about.contentMd} />
       </div>
     </div>
@@ -31,7 +31,7 @@ export function NotFoundPage() {
   const { settings } = useSettings();
   useDocumentTitle('页面不存在', settings.site.name);
   return (
-    <div className="container-page flex flex-col items-center py-32 text-center">
+    <div className="container-page flex flex-col items-center py-24 text-center sm:py-32">
       <span className="eb-index-num text-6xl">404</span>
       <h1 className="mt-4 font-heading text-2xl text-fg">页面不存在</h1>
       <p className="mt-2 text-sm text-muted">你访问的页面可能已被移动或删除。</p>

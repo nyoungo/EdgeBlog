@@ -150,8 +150,19 @@
   .prose-article hr {
     @apply my-10 border-border;
   }
+  /* 宽表格在手机上必须能横向滑动，否则会把整页撑出横向滚动条。 */
+  .prose-article .table-scroll {
+    @apply my-6 overflow-x-auto;
+    -webkit-overflow-scrolling: touch;
+  }
   .prose-article table {
-    @apply my-6 w-full border-collapse overflow-hidden text-sm;
+    @apply border-collapse text-sm;
+    margin: 0;
+    width: max-content;
+    min-width: 100%;
+  }
+  .prose-article .table-scroll > table {
+    margin: 0;
   }
   .prose-article th,
   .prose-article td {
@@ -167,6 +178,38 @@
   }
   .prose-article input[type='checkbox'] {
     @apply mr-2 h-4 w-4 translate-y-0.5 accent-brand;
+  }
+
+  /* 手机端正文：字号回落到 16px，行高略放松，标题层级收紧，
+     让一屏能落下更多内容，同时避免 h2 比正文大得过于突兀。 */
+  @media (max-width: 639px) {
+    .prose-article {
+      font-size: 1rem;
+      line-height: calc(var(--line-height) + 0.05);
+    }
+    .prose-article h2 {
+      @apply mt-9 mb-3 text-xl;
+    }
+    .prose-article h3 {
+      @apply mt-7 mb-2.5 text-lg;
+    }
+    .prose-article h4 {
+      @apply mt-6 mb-2 text-base;
+    }
+    .prose-article pre {
+      @apply rounded-lg p-3.5 text-[13px];
+    }
+    .prose-article th,
+    .prose-article td {
+      @apply px-2.5 py-1.5;
+    }
+    .prose-article blockquote {
+      @apply pl-3.5;
+    }
+    .prose-article ul,
+    .prose-article ol {
+      @apply pl-5;
+    }
   }
 
   /* ---- glass system ----------------------------------------------------- */
@@ -315,6 +358,13 @@
   .eb-icon-btn:focus-visible {
     outline-offset: 1px;
   }
+  /* 触屏上 32px 的图标按钮偏小，放宽到 36px 更接近可点击尺寸。 */
+  @media (max-width: 639px) {
+    .eb-icon-btn {
+      width: 2.25rem;
+      height: 2.25rem;
+    }
+  }
 
   /* ---- hero sizing ------------------------------------------------------ */
   /* 三档高度：全屏 / 固定高度 / 自适应。自定义高度写在 --eb-hero-h，
@@ -402,7 +452,9 @@
     width: 100%;
     max-width: 1200px;
     margin-inline: auto;
-    padding-inline: var(--gutter);
+    /* viewport-fit=cover 下横屏刘海会压住内容，用 max() 让出安全区。 */
+    padding-left: max(var(--gutter), env(safe-area-inset-left));
+    padding-right: max(var(--gutter), env(safe-area-inset-right));
   }
   .container-reading {
     width: 100%;

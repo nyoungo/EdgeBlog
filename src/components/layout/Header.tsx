@@ -200,19 +200,21 @@ export function Header() {
   const renderLogo = (className?: string) => (
     <Link
       to="/"
-      className={cn('flex items-center gap-2.5 text-fg no-underline', className)}
+      className={cn('flex min-w-0 items-center gap-2.5 text-fg no-underline', className)}
       style={logoStyle}
       onClick={() => setOpen(false)}
       viewTransition={vt}
     >
       {site.logo.type === 'image' && site.logo.imageUrl ? (
-        <img src={site.logo.imageUrl} alt={site.name} className="h-7 w-auto" />
+        <img src={site.logo.imageUrl} alt={site.name} className="h-7 w-auto max-w-36 object-contain" />
       ) : (
         <>
-          <span className="eb-logo-mark flex size-8 items-center justify-center rounded-lg bg-brand text-xs font-bold text-brand-fg">
+          <span className="eb-logo-mark flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-xs font-bold text-brand-fg">
             {logoText.slice(0, 1).toUpperCase()}
           </span>
-          <span className="eb-logo-text text-[15px] font-semibold">{logoText}</span>
+          <span className="eb-logo-text max-w-[42vw] truncate text-[15px] font-semibold sm:max-w-xs">
+            {logoText}
+          </span>
         </>
       )}
     </Link>
@@ -237,7 +239,8 @@ export function Header() {
       ref={menuRef}
       id={menuId}
       className={cn(
-        'md:hidden',
+        // 导航项较多时菜单自身滚动，不把固定顶栏撑到整屏。
+        'max-h-[calc(100dvh-var(--eb-header-h,64px))] overflow-y-auto overscroll-contain md:hidden',
         header.background === 'glass' || header.background === 'transparent'
           ? 'eb-glass-panel border-x-0 border-b-0'
           : 'bg-surface shadow-card',

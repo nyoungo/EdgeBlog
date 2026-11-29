@@ -132,7 +132,7 @@ export function SearchPage() {
             autoFocus
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="输入关键词…（⌘K 或 / 聚焦）"
+            placeholder="输入关键词…"
             aria-label="搜索关键词"
             className="w-full rounded-xl bg-surface py-3 pl-11 pr-4 text-base text-fg shadow-card ring-1 ring-fg/5 transition-shadow placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-brand/40"
           />

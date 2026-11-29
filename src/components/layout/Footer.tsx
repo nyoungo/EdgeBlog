@@ -12,8 +12,8 @@ export function Footer() {
   const footerLinkClass = 'text-sm text-muted no-underline transition-colors hover:text-fg';
 
   return (
-    <footer className="mt-24 bg-surface">
-      <div className="container-page grid gap-10 py-14 md:grid-cols-[1.6fr_1fr]">
+    <footer className="mt-16 bg-surface sm:mt-24">
+      <div className="container-page grid gap-8 py-10 md:grid-cols-[1.6fr_1fr] sm:py-14">
         <div>
           <Link to="/" viewTransition={vt} className="inline-flex items-center gap-2.5 no-underline">
             <span className="flex size-9 items-center justify-center rounded-lg bg-brand text-xs font-bold text-brand-fg">

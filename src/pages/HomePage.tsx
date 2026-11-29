@@ -28,10 +28,12 @@ function SectionHeading({
   linkLabel?: string;
 }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
+    <div className="mb-4 flex items-end justify-between gap-4 sm:mb-6">
       <div className="flex items-baseline gap-3">
         <span className="eb-index-num">{index}</span>
-        <h2 className="font-heading text-2xl leading-none tracking-tight text-fg">{title}</h2>
+        <h2 className="font-heading text-xl leading-none tracking-tight text-fg sm:text-2xl">
+          {title}
+        </h2>
       </div>
       {href && (
         <Link
@@ -154,14 +156,14 @@ function HomeHero({
       <div
         className={cn(
           'relative z-10 flex flex-1 flex-col justify-center',
-          full ? 'container-page' : 'px-6 sm:px-10',
+          full ? 'container-page' : 'px-5 sm:px-10',
           mode === 'full'
-            ? 'pb-6 pt-[calc(var(--eb-header-h,64px)+clamp(4rem,12vh,7rem))]'
-            : 'py-14 sm:py-20',
+            ? 'pb-6 pt-[calc(var(--eb-header-h,64px)+clamp(2.5rem,10vh,7rem))]'
+            : 'py-10 sm:py-20',
         )}
       >
         <div className={cn('max-w-3xl', centered && 'mx-auto text-center')}>
-          <div className={cn('mb-6 flex items-center gap-3', centered && 'justify-center')}>
+          <div className={cn('mb-4 flex items-center gap-3 sm:mb-6', centered && 'justify-center')}>
             <span className={cn('eb-kicker text-base', onMedia && 'text-white/80')}>
               {tagline || '索引'}
             </span>
@@ -169,7 +171,7 @@ function HomeHero({
 
           <h1
             className={cn(
-              'font-heading text-[clamp(2.5rem,6.2vw,4.75rem)] font-semibold leading-[1.02] tracking-tight text-balance',
+              'font-heading text-[clamp(2.125rem,7.2vw,4.75rem)] font-semibold leading-[1.05] tracking-tight text-balance',
               !hero.textColor && (onMedia ? 'text-white' : 'text-fg'),
             )}
             style={titleStyle}
@@ -180,7 +182,7 @@ function HomeHero({
           {description && (
             <p
               className={cn(
-                'mt-5 max-w-[52ch] text-base leading-relaxed sm:text-lg',
+                'mt-4 max-w-[52ch] text-base leading-relaxed sm:mt-5 sm:text-lg',
                 !hero.textMutedColor && (onMedia ? 'text-white/85' : 'text-muted'),
                 centered && 'mx-auto',
               )}
@@ -297,7 +299,7 @@ export function HomePage() {
                 <section
                   key="latest"
                   id="latest"
-                  className="mb-16 scroll-mt-[calc(var(--eb-header-h,64px)+2.5rem)]"
+                  className="mb-12 scroll-mt-[calc(var(--eb-header-h,64px)+2.5rem)] sm:mb-16"
                 >
                   {latest.error ? (
                     <ErrorState description={latest.error} onRetry={latest.reload} />
@@ -315,7 +317,7 @@ export function HomePage() {
             case 'featured':
               if (!featured.data || featured.data.length === 0) return null;
               return (
-                <section key="featured" className="mb-16">
+                <section key="featured" className="mb-12 sm:mb-16">
                   <SectionHeading index="02" title="精选" />
                   <PostCollection posts={featured.data} />
                 </section>
@@ -324,7 +326,7 @@ export function HomePage() {
             case 'tags':
               if (!tags.data || tags.data.length === 0) return null;
               return (
-                <section key="tags" className="mb-16">
+                <section key="tags" className="mb-12 sm:mb-16">
                   <SectionHeading index="03" title="标签" href="/tags" />
                   <div className="flex flex-wrap gap-2.5">
                     {tags.data.map((tag) => (
@@ -345,7 +347,7 @@ export function HomePage() {
 
             case 'newsletter':
               return (
-                <section key="newsletter" className="mb-16 rounded-3xl bg-surface p-8 shadow-card">
+                <section key="newsletter" className="mb-12 rounded-3xl bg-surface p-5 shadow-card sm:mb-16 sm:p-8">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <span className="eb-kicker">订阅</span>

@@ -16,14 +16,14 @@ function indexLabel(index: number): string {
 const ROW_SIZE: Record<CardSize, { pad: string; gap: string; title: string; thumb: string }> = {
   sm: { pad: 'p-3.5', gap: 'gap-x-3', title: 'text-base sm:text-lg', thumb: 'w-20' },
   md: { pad: 'p-4', gap: 'gap-x-4 sm:gap-x-5', title: 'text-lg sm:text-xl', thumb: 'w-24' },
-  lg: { pad: 'p-5', gap: 'gap-x-5', title: 'text-xl sm:text-2xl', thumb: 'w-28' },
+  lg: { pad: 'p-4 sm:p-5', gap: 'gap-x-4 sm:gap-x-5', title: 'text-xl sm:text-2xl', thumb: 'w-28' },
 };
 
 /** 头条卡片尺寸：跟随同一档设置，保证与行卡片节奏一致。 */
 const LEAD_SIZE: Record<CardSize, { pad: string; title: string }> = {
-  sm: { pad: 'p-5', title: 'text-2xl sm:text-3xl' },
-  md: { pad: 'p-6', title: 'text-3xl sm:text-4xl' },
-  lg: { pad: 'p-8', title: 'text-4xl sm:text-5xl' },
+  sm: { pad: 'p-4 sm:p-5', title: 'text-2xl sm:text-3xl' },
+  md: { pad: 'p-5 sm:p-6', title: 'text-2xl sm:text-4xl' },
+  lg: { pad: 'p-5 sm:p-8', title: 'text-3xl sm:text-5xl' },
 };
 
 /** 搜索命中高亮；没有查询串时原样返回。 */
@@ -89,13 +89,13 @@ export function LeadStory({ post, index = 0 }: { post: PostSummary; index?: numb
       to={`/posts/${post.slug}`}
       viewTransition={vt}
       className={cn(
-        'group grid gap-6 rounded-2xl no-underline md:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)] md:items-center',
+        'group grid gap-4 rounded-2xl no-underline sm:gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)] md:items-center',
         surfaceClass(blur),
         s.pad,
       )}
     >
       <div className="min-w-0">
-        <div className="mb-3 flex items-center gap-3">
+        <div className="mb-2.5 flex items-center gap-3 sm:mb-3">
           <span className="eb-index-num">{indexLabel(index)}</span>
           <span className="eb-kicker">头条</span>
         </div>
@@ -108,9 +108,11 @@ export function LeadStory({ post, index = 0 }: { post: PostSummary; index?: numb
           {post.title}
         </h2>
         {post.excerpt && (
-          <p className="mt-4 line-clamp-3 max-w-[46ch] text-base leading-relaxed text-muted">{post.excerpt}</p>
+          <p className="mt-3 line-clamp-3 max-w-[46ch] text-base leading-relaxed text-muted sm:mt-4">
+            {post.excerpt}
+          </p>
         )}
-        <Meta post={post} className="mt-5" />
+        <Meta post={post} className="mt-4 sm:mt-5" />
       </div>
 
       {post.cover_url && (

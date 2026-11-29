@@ -61,7 +61,7 @@ export function ArchivePage() {
 
   return (
     <PageWithSidebar>
-      <header className="mb-10 flex flex-wrap items-end justify-between gap-3">
+      <header className="mb-8 flex flex-wrap items-end justify-between gap-3 sm:mb-10">
         <div>
           <span className="eb-kicker">时间线</span>
           <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">归档</h1>
@@ -93,7 +93,7 @@ export function ArchivePage() {
           {groups.map(([year, posts]) => {
             const open = openYears.has(year);
             return (
-              <section key={year} className="rounded-2xl bg-surface p-5 shadow-card">
+              <section key={year} className="rounded-2xl bg-surface p-4 shadow-card sm:p-5">
                 <button
                   type="button"
                   onClick={() => toggleYear(year)}

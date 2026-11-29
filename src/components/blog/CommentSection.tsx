@@ -47,7 +47,10 @@ function CommentNode({
   const isLong = comment.content.length > COLLAPSE_THRESHOLD;
 
   return (
-    <div id={`comment-${comment.id}`} className={cn(depth > 0 && 'mt-4 border-l-2 border-border pl-4')}>
+    <div
+      id={`comment-${comment.id}`}
+      className={cn(depth > 0 && 'mt-3 border-l-2 border-border pl-3 sm:mt-4 sm:pl-4')}
+    >
       <div className="flex gap-3">
         <span
           className={cn(
@@ -93,7 +96,7 @@ function CommentNode({
         </div>
       </div>
       {comment.replies && comment.replies.length > 0 && (
-        <div className="ml-4">
+        <div className="ml-2 sm:ml-4">
           {comment.replies.map((reply) => (
             <CommentNode
               key={reply.id}
@@ -172,7 +175,7 @@ export function CommentSection({ postSlug }: { postSlug: string }) {
   const guestsBlocked = !comments.allowGuests && !user;
 
   return (
-    <section id="comments" className="mt-16">
+    <section id="comments" className="mt-12 sm:mt-16">
       <h2 className="flex items-center gap-2 text-lg font-semibold text-fg">
         <Icon name="message" size={18} />
         评论
@@ -184,7 +187,7 @@ export function CommentSection({ postSlug }: { postSlug: string }) {
           评论仅对已登录用户开放。
         </p>
       ) : (
-        <form onSubmit={submit} className="mt-6 rounded-2xl bg-surface p-5 shadow-card">
+        <form onSubmit={submit} className="mt-6 rounded-2xl bg-surface p-4 shadow-card sm:p-5">
           {replyTo && (
             <div className="mb-3 flex items-center justify-between rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
               <span>正在回复 @{replyTo.author}</span>

@@ -113,9 +113,9 @@ export function PostDetailPage() {
   const published = detail.published_at ?? detail.created_at;
 
   return (
-    <article className="container-page py-12">
+    <article className="container-page py-8 sm:py-12">
       <ReadingProgress />
-      <nav className="mb-6 flex items-center gap-1.5 text-xs text-faint">
+      <nav className="mb-5 flex min-w-0 items-center gap-1.5 text-xs text-faint sm:mb-6">
         <Link to="/" className="no-underline transition-colors hover:text-fg">
           首页
         </Link>
@@ -128,7 +128,7 @@ export function PostDetailPage() {
             <Icon name="chevronRight" size={12} />
             <Link
               to={`/columns/${detail.column.slug}`}
-              className="truncate no-underline transition-colors hover:text-fg"
+              className="min-w-0 truncate no-underline transition-colors hover:text-fg"
             >
               {detail.column.name}
             </Link>
@@ -152,10 +152,10 @@ export function PostDetailPage() {
         ) : (
           <span className="eb-kicker">文章</span>
         )}
-        <h1 className="mt-3 font-heading text-3xl leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-5xl">
+        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-5xl">
           {detail.title}
         </h1>
-        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-faint">
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-faint sm:mt-5">
           {detail.author_name && (
             <span className="inline-flex items-center gap-1.5">
               <span className="flex size-6 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-brand-fg">
@@ -179,7 +179,7 @@ export function PostDetailPage() {
 
       {detail.cover_url && (
         // Fixed aspect box reserves the space before the image loads (no CLS).
-        <div className="mt-8 aspect-[16/9] w-full overflow-hidden rounded-2xl bg-surface-2 shadow-card">
+        <div className="mt-6 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface-2 shadow-card sm:mt-8 sm:aspect-[16/9]">
           <img
             src={detail.cover_url}
             alt={detail.title}
@@ -194,7 +194,7 @@ export function PostDetailPage() {
 
       {showToc && (
         // Long reads used to have no navigation at all on phones.
-        <details className="mt-8 rounded-2xl bg-surface p-4 shadow-card lg:hidden">
+        <details className="mt-6 rounded-2xl bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 lg:hidden">
           <summary className="cursor-pointer list-none text-sm font-semibold text-fg">
             <span className="inline-flex items-center gap-1.5">
               <Icon name="list" size={15} />
@@ -207,11 +207,11 @@ export function PostDetailPage() {
         </details>
       )}
 
-      <div className="mt-10 flex gap-10">
+      <div className="mt-8 flex gap-10 sm:mt-10">
         <div className="min-w-0 flex-1">
           <Prose markdown={detail.content_md ?? ''} html={html} className="max-w-content" />
 
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 pt-2 sm:mt-10">
             <div className="flex flex-wrap gap-x-4 gap-y-2">
               {detail.tags.map((tag) => (
                 <Link
@@ -227,7 +227,7 @@ export function PostDetailPage() {
           </div>
 
           {features.prevNext && (detail.prev || detail.next) && (
-            <nav className="mt-10 grid gap-4 sm:grid-cols-2">
+            <nav className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">
               {detail.prev ? (
                 <Link
                   to={`/posts/${detail.prev.slug}`}
@@ -274,8 +274,8 @@ export function PostDetailPage() {
       </div>
 
       {features.relatedPosts && detail.related.length > 0 && (
-        <section className="mt-20">
-          <h2 className="mb-4 font-heading text-2xl tracking-tight text-fg">相关文章</h2>
+        <section className="mt-14 sm:mt-20">
+          <h2 className="mb-4 font-heading text-xl tracking-tight text-fg sm:text-2xl">相关文章</h2>
           <PostCollection posts={detail.related} />
         </section>
       )}

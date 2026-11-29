@@ -26,7 +26,7 @@ export function ColumnsPage() {
 
   return (
     <PageWithSidebar>
-      <header className="mb-10">
+      <header className="mb-8 sm:mb-10">
         <span className="eb-kicker">专题</span>
         <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">专栏</h1>
         <p className="mt-2 text-xs text-faint">
@@ -74,7 +74,7 @@ export function ColumnsPage() {
                     <Icon name="columns" size={30} />
                   </div>
                 )}
-                <div className="px-5 pt-4">
+                <div className="px-4 pt-3.5 sm:px-5 sm:pt-4">
                   <h2 className="font-heading text-xl leading-snug tracking-tight text-fg transition-colors group-hover:text-brand">
                     {column.name}
                   </h2>
@@ -86,7 +86,7 @@ export function ColumnsPage() {
                 </div>
               </Link>
 
-              <div className="flex min-h-0 flex-1 flex-col px-5 pb-5">
+              <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 sm:px-5 sm:pb-5">
                 <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
                   <span>{column.post_count} 篇</span>
                   {column.last_published_at && (

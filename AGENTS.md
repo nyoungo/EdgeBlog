@@ -620,6 +620,17 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
 注意：`overflow-y-auto` 会裁掉内部 `absolute` 定位的下拉浮层，所以 **Modal 内不要放
 `ComboBox`（或任何 absolute 弹层）**；原生 `Select` / `Input` 不受影响。
 
+### 手机端排版：间距用 token 收窄，宽度问题让容器自己滚
+
+- `--gutter` 在 `≤639px` 收窄到 `1.125rem`；`container-page` 用
+  `max(var(--gutter), env(safe-area-inset-*))` 兼容 `viewport-fit=cover` 的刘海。
+- Markdown 表格由 `renderMarkdownHighlighted()` 包一层 `.table-scroll` 再横向滚动。
+  不要直接给 `<table>` 写 `overflow-x`：`display:block` 会破坏表格列布局。
+- 窄屏下标签筛选条改成横向滑动、分页只显示「上一页 / 当前页数 / 下一页」；
+  页码按钮在 `sm` 以下全部隐藏，否则 7–9 个按钮在 320px 屏幕上会撑出横向滚动条。
+- 正文在手机上回落 16px 字号、标题层级收紧（h2/h3 各降一档）；卡片、页头、页脚
+  的大留白一律写成 `p-4 sm:p-5` / `mb-8 sm:mb-10`，桌面端视觉不变。
+
 ### 本地验证
 
 `wrangler dev` 才会加载 D1/R2/KV/AI 绑定与定时器；`vite dev` 不会，AI 与定时接口

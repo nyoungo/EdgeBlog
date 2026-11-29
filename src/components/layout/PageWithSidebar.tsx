@@ -22,7 +22,7 @@ export function PageWithSidebar({
   const { settings } = useSettings();
   const position = settings.layout.sidebar;
   const showRail = position !== 'none' && hasVisibleSidebarCards(settings.layout.sidebarModules);
-  const spacing = afterHero ? 'pb-12 pt-20' : 'py-12';
+  const spacing = afterHero ? 'pb-10 pt-12 sm:pb-12 sm:pt-20' : 'py-8 sm:py-12';
 
   if (!showRail) {
     return <div className={cn('container-page', spacing, className)}>{children}</div>;
@@ -32,7 +32,7 @@ export function PageWithSidebar({
     <div className={cn('container-page', spacing, className)}>
       <div
         className={cn(
-          'flex flex-col gap-12',
+          'flex flex-col gap-8 lg:gap-12',
           'lg:flex-row lg:items-start',
           position === 'left' && 'lg:flex-row-reverse',
         )}

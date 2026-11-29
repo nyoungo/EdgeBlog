@@ -42,7 +42,7 @@ function RailSection({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl bg-surface p-5 shadow-card">
+    <section className="rounded-2xl bg-surface p-4 shadow-card sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="eb-kicker">{label}</h2>
         {action}

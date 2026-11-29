@@ -79,7 +79,7 @@ export function ColumnDetailPage() {
 
   const main = (
     <>
-      <header className="mb-10">
+      <header className="mb-8 sm:mb-10">
         {detail.cover_url && (
           <div className="mb-6 aspect-[21/9] w-full overflow-hidden rounded-2xl bg-surface-2 shadow-card">
             <img
@@ -123,7 +123,7 @@ export function ColumnDetailPage() {
         <>
           <PostCollection posts={items} offset={offset} />
           <Pagination
-            className="mt-12"
+            className="mt-10 sm:mt-12"
             page={meta.page ?? 1}
             totalPages={meta.totalPages ?? 1}
             onChange={(next) => {

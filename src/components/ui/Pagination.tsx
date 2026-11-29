@@ -38,9 +38,13 @@ export function Pagination({
       >
         <Icon name="chevronLeft" size={18} />
       </button>
+      {/* 窄屏上页码按钮会超出屏宽：只保留上一页/下一页 + 当前页读数。 */}
+      <span className="px-2 text-sm tabular-nums text-muted sm:hidden">
+        {page} / {totalPages}
+      </span>
       {pages.map((p, i) =>
         p === '…' ? (
-          <span key={`gap-${i}`} className="px-1 text-faint">
+          <span key={`gap-${i}`} className="hidden px-1 text-faint sm:inline">
             …
           </span>
         ) : (
@@ -51,6 +55,7 @@ export function Pagination({
             aria-current={p === page ? 'page' : undefined}
             className={cn(
               base,
+              'hidden sm:inline-flex',
               p === page ? 'bg-brand text-brand-fg' : 'text-muted hover:bg-surface-2 hover:text-fg',
             )}
           >

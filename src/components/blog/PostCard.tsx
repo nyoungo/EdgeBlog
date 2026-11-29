@@ -20,7 +20,7 @@ const SIZE: Record<
     meta: 'text-[11px]',
   },
   md: {
-    pad: 'p-5',
+    pad: 'p-4 sm:p-5',
     title: 'text-lg',
     excerpt: 'line-clamp-3 text-sm',
     cover: 'aspect-[16/9]',
@@ -28,7 +28,7 @@ const SIZE: Record<
     meta: 'text-xs',
   },
   lg: {
-    pad: 'p-6',
+    pad: 'p-5 sm:p-6',
     title: 'text-xl',
     excerpt: 'line-clamp-4 text-base',
     cover: 'aspect-[16/9]',

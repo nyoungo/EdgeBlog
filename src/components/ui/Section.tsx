@@ -37,7 +37,12 @@ export function Section({
         className,
       )}
     >
-      <header className={cn('flex items-start gap-3 bg-surface-2/50 px-5 py-4', headerClassName)}>
+      <header
+        className={cn(
+          'flex items-start gap-3 bg-surface-2/50 px-4 py-3.5 sm:px-5 sm:py-4',
+          headerClassName,
+        )}
+      >
         {icon && (
           <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
             <Icon name={icon} size={16} />
@@ -49,7 +54,9 @@ export function Section({
         </div>
         {actions && <div className="shrink-0">{actions}</div>}
       </header>
-      <div className={cn('flex-1 space-y-4 px-5 py-5', bodyClassName)}>{children}</div>
+      <div className={cn('flex-1 space-y-4 px-4 py-4 sm:px-5 sm:py-5', bodyClassName)}>
+        {children}
+      </div>
     </Tag>
   );
 }
