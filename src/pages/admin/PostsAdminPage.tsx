@@ -229,8 +229,13 @@ export function PostsAdminPage() {
       </header>
 
       {!trash && (
-        <div className="mb-4 flex flex-wrap gap-3">
-          <Select value={status} onChange={(e) => update({ status: e.target.value })} wrapperClassName="w-36">
+        <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
+          <Select
+            value={status}
+            onChange={(e) => update({ status: e.target.value })}
+            wrapperClassName="w-full sm:w-36"
+            aria-label="按状态筛选"
+          >
             {STATUSES.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
@@ -240,7 +245,7 @@ export function PostsAdminPage() {
           <Select
             value={columnId}
             onChange={(e) => update({ columnId: e.target.value })}
-            wrapperClassName="w-44"
+            wrapperClassName="w-full sm:w-44"
             aria-label="按专栏筛选"
           >
             <option value="">全部归属</option>
@@ -251,7 +256,12 @@ export function PostsAdminPage() {
               </option>
             ))}
           </Select>
-          <Select value={sort} onChange={(e) => update({ sort: e.target.value })} wrapperClassName="w-36">
+          <Select
+            value={sort}
+            onChange={(e) => update({ sort: e.target.value })}
+            wrapperClassName="w-full sm:w-36"
+            aria-label="排序方式"
+          >
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
@@ -261,7 +271,7 @@ export function PostsAdminPage() {
           <Input
             placeholder="搜索标题..."
             value={searchInput}
-            wrapperClassName="w-56"
+            wrapperClassName="col-span-2 w-full sm:col-span-1 sm:w-56"
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
@@ -270,7 +280,7 @@ export function PostsAdminPage() {
       {selected.size > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
           <span className="text-muted">已选择 {selected.size} 篇</span>
-          <div className="ml-auto flex gap-2">
+          <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
             {trash ? (
               <>
                 <Button size="sm" variant="secondary" loading={busy} onClick={() => void bulkRestore()}>
@@ -321,10 +331,10 @@ export function PostsAdminPage() {
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[560px] text-sm sm:min-w-[720px]">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-faint">
-                  <th className="w-10 px-3 py-3">
+                  <th className="w-10 px-3 py-2.5 sm:py-3">
                     <input
                       type="checkbox"
                       aria-label="全选"
@@ -333,11 +343,14 @@ export function PostsAdminPage() {
                       className="h-4 w-4 accent-[rgb(var(--c-brand))]"
                     />
                   </th>
-                  <th className="px-4 py-3 font-medium">标题</th>
-                  <th className="px-4 py-3 font-medium">状态</th>
-                  <th className="px-4 py-3 font-medium">{trash ? '删除时间' : '浏览量'}</th>
-                  <th className="px-4 py-3 font-medium">{trash ? '原发布时间' : '更新时间'}</th>
-                  <th className="px-4 py-3 text-right font-medium">操作</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">标题</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">状态</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">{trash ? '删除时间' : '浏览量'}</th>
+                  {/* 手机屏宽放不下六列：更新时间在窄屏隐藏，桌面端照常显示。 */}
+                  <th className="hidden px-4 py-3 font-medium sm:table-cell">
+                    {trash ? '原发布时间' : '更新时间'}
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium sm:px-4 sm:py-3">操作</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -352,7 +365,7 @@ export function PostsAdminPage() {
                         className="h-4 w-4 accent-[rgb(var(--c-brand))]"
                       />
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-2.5 sm:px-4 sm:py-3">
                       {trash ? (
                         <span className="font-medium text-fg">{post.title}</span>
                       ) : (
@@ -380,14 +393,16 @@ export function PostsAdminPage() {
                         </Link>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-2.5 sm:px-4 sm:py-3">
                       <StatusBadge status={post.status} />
                     </td>
-                    <td className="px-4 py-3 text-muted">
+                    <td className="px-3 py-2.5 sm:px-4 sm:py-3 text-muted">
                       {trash ? formatDateTime(post.deleted_at ?? '') : formatNumber(post.views)}
                     </td>
-                    <td className="px-4 py-3 text-muted">{formatDateTime(post.updated_at)}</td>
-                    <td className="px-4 py-3">
+                    <td className="hidden px-4 py-3 text-muted sm:table-cell">
+                      {formatDateTime(post.updated_at)}
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-4 sm:py-3">
                       <div className="flex justify-end gap-1">
                         {trash ? (
                           <>

@@ -187,45 +187,55 @@ export function MediaAdminPage() {
             {unusedCount > 0 ? ` · ${unusedCount} 个未使用` : ''}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            aria-label="图片格式"
-            title="图片上传格式"
-            value={format}
-            onChange={(e) => onFormatChange(e.target.value as ImageFormat)}
-            wrapperClassName="w-32"
-          >
-            {FORMAT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-          <Select
-            aria-label="压缩质量"
-            value={compress}
-            onChange={(e) => onCompressChange(e.target.value as CompressLevel)}
-            wrapperClassName="w-36"
-          >
-            {COMPRESS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-          <Button loading={uploading} onClick={() => fileRef.current?.click()}>
-            <Icon name="upload" size={16} />
-            上传图片 / 视频
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={unusedCount === 0 || uploading || cleaning}
-            onClick={() => setCleanupOpen(true)}
-            title={unusedCount === 0 ? '没有未使用的文件' : `清理 ${unusedCount} 个未使用文件`}
-          >
-            <Icon name="trash" size={16} />
-            清理未使用{unusedCount > 0 ? ` (${unusedCount})` : ''}
-          </Button>
+        {/* 手机上分两行：上面两个选择器并排，下面两个按钮并排，避免按钮文案被挤断。 */}
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <Select
+              aria-label="图片格式"
+              title="图片上传格式"
+              value={format}
+              onChange={(e) => onFormatChange(e.target.value as ImageFormat)}
+              wrapperClassName="w-full sm:w-32"
+            >
+              {FORMAT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+            <Select
+              aria-label="压缩质量"
+              value={compress}
+              onChange={(e) => onCompressChange(e.target.value as CompressLevel)}
+              wrapperClassName="w-full sm:w-36"
+            >
+              {COMPRESS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex flex-wrap gap-2 sm:items-center">
+            <Button
+              className="flex-1 basis-40 sm:flex-none sm:basis-auto"
+              loading={uploading}
+              onClick={() => fileRef.current?.click()}
+            >
+              <Icon name="upload" size={16} />
+              上传图片 / 视频
+            </Button>
+            <Button
+              className="flex-1 basis-40 sm:flex-none sm:basis-auto"
+              variant="secondary"
+              disabled={unusedCount === 0 || uploading || cleaning}
+              onClick={() => setCleanupOpen(true)}
+              title={unusedCount === 0 ? '没有未使用的文件' : `清理 ${unusedCount} 个未使用文件`}
+            >
+              <Icon name="trash" size={16} />
+              清理未使用{unusedCount > 0 ? ` (${unusedCount})` : ''}
+            </Button>
+          </div>
         </div>
         <input
           ref={fileRef}
@@ -245,18 +255,18 @@ export function MediaAdminPage() {
         </p>
       )}
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <Input
           type="search"
           placeholder="按文件名搜索..."
           value={search}
-          wrapperClassName="w-56"
+          wrapperClassName="col-span-2 w-full sm:col-span-1 sm:w-56"
           onChange={(e) => setSearch(e.target.value)}
         />
         <Select
           value={usageFilter}
           onChange={(e) => setUsageFilter(e.target.value as '' | 'used' | 'unused')}
-          wrapperClassName="w-40"
+          wrapperClassName="col-span-2 w-full sm:col-span-1 sm:w-40"
           aria-label="按使用状态筛选"
         >
           <option value="">全部文件</option>
@@ -288,7 +298,7 @@ export function MediaAdminPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
           {items.map((item) => (
             <div key={item.id} className="group overflow-hidden rounded-3xl bg-surface shadow-lift">
               <div className="relative aspect-square">
@@ -327,7 +337,7 @@ export function MediaAdminPage() {
                     未使用
                   </span>
                 )}
-                <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/70 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/45 opacity-100 transition-opacity sm:bg-black/70 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                   {isVideo(item) && (
                     <button
                       type="button"
@@ -444,7 +454,12 @@ export function MediaAdminPage() {
       </Modal>
 
       {uploading && (
-        <div className={cn('fixed bottom-5 right-5 flex items-center gap-2 rounded-xl bg-surface px-4 py-3 shadow-pop ring-1 ring-fg/5')}>
+        <div
+          className={cn(
+            'fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-4 z-20 flex items-center gap-2 rounded-xl bg-surface px-4 py-3 shadow-pop ring-1 ring-fg/5',
+            'sm:left-auto sm:right-5',
+          )}
+        >
           <Spinner />
           <span className="text-sm">正在上传...</span>
         </div>

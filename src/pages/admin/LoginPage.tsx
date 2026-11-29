@@ -59,7 +59,7 @@ export function LoginPage() {
           <p className="mt-1 text-sm text-muted">{settings.site.name}</p>
         </div>
 
-        <form onSubmit={submit} className="rounded-3xl bg-surface p-7 shadow-pop ring-1 ring-fg/5">
+        <form onSubmit={submit} className="rounded-3xl bg-surface p-5 shadow-pop ring-1 ring-fg/5 sm:p-7">
           <div className="space-y-4">
             <Input
               label="用户名"

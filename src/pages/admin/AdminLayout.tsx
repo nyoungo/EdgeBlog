@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { buttonStyles } from '../../components/ui/Button';
 import { Icon, type IconName } from '../../components/ui/icons';
@@ -28,6 +28,20 @@ export function AdminLayout() {
   const { settings } = useSettings();
   const location = useLocation();
   const [open, setOpen] = useState(false);
+
+  // 抽屉展开时锁住背景滚动，并在换页后自动收起（手机上否则会一直盖着新页面）。
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
 
   if (loading) {
     return (
@@ -62,6 +76,15 @@ export function AdminLayout() {
           {item.label}
         </NavLink>
       ))}
+      {/* 手机上桌面侧栏的「查看网站」不可见，这里补一个同款入口。 */}
+      <Link
+        to="/"
+        onClick={() => setOpen(false)}
+        className="mt-1 flex items-center gap-3 rounded-xl border-t border-border px-3 pt-3 pb-2.5 text-sm text-muted transition-colors hover:bg-surface-2 hover:text-fg md:hidden"
+      >
+        <Icon name="externalLink" size={17} />
+        查看网站
+      </Link>
     </nav>
   );
 
@@ -88,12 +111,13 @@ export function AdminLayout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 bg-surface/80 px-4 shadow-[0_1px_2px_rgb(15_23_42/0.05)] backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 bg-surface/80 px-3 shadow-[0_1px_2px_rgb(15_23_42/0.05)] backdrop-blur-md sm:gap-4 sm:px-6">
           <button
             type="button"
             className={buttonStyles({ variant: 'ghost', size: 'icon-sm', className: 'md:hidden' })}
             onClick={() => setOpen((v) => !v)}
             aria-label="切换菜单"
+            aria-expanded={open}
           >
             <Icon name={open ? 'close' : 'menu'} size={20} />
           </button>
@@ -109,9 +133,21 @@ export function AdminLayout() {
           </button>
         </header>
 
-        {open && <div className="bg-surface shadow-card md:hidden">{sidebar}</div>}
+        {open && (
+          <>
+            {/* 手机端导航改成浮层抽屉：以前是插在页面流里，一展开就把正文推下去。 */}
+            <div
+              className="fixed inset-0 top-16 z-20 bg-black/30 backdrop-blur-[2px] md:hidden"
+              onClick={() => setOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="fixed inset-x-2 top-[4.25rem] z-40 max-h-[calc(100dvh-5.5rem)] overflow-y-auto overscroll-contain rounded-2xl bg-surface shadow-pop ring-1 ring-fg/5 md:hidden">
+              {sidebar}
+            </div>
+          </>
+        )}
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 p-3 sm:p-6 lg:p-8">
           <Suspense
             fallback={
               <Centered className="py-24">

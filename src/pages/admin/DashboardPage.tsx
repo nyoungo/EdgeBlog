@@ -26,7 +26,7 @@ interface Stats {
 
 function StatCard({ label, value, icon, hint }: { label: string; value: string | number; icon: IconName; hint?: string }) {
   return (
-    <Card variant="section" className="p-5">
+    <Card variant="section" className="p-4 sm:p-5">
       <div className="flex items-center justify-between">
         <span className="text-sm text-muted">{label}</span>
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand/10 text-brand">
@@ -115,10 +115,10 @@ export function DashboardPage() {
         >
           <ul className="divide-y divide-border">
             {data.recentPosts.length === 0 && (
-              <li className="px-5 py-8 text-center text-sm text-faint">暂无文章</li>
+              <li className="px-4 py-8 text-center text-sm text-faint sm:px-5">暂无文章</li>
             )}
             {data.recentPosts.map((post) => (
-              <li key={post.id} className="flex items-center justify-between gap-3 px-5 py-3">
+              <li key={post.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
                 <Link to={`/admin/posts/${post.slug}`} className="min-w-0 flex-1 no-underline">
                   <p className="truncate text-sm font-medium text-fg hover:text-brand">{post.title}</p>
                   <p className="mt-0.5 text-xs text-faint">
@@ -143,10 +143,10 @@ export function DashboardPage() {
         >
           <ul className="divide-y divide-border">
             {data.recentComments.length === 0 && (
-              <li className="px-5 py-8 text-center text-sm text-faint">暂无评论</li>
+              <li className="px-4 py-8 text-center text-sm text-faint sm:px-5">暂无评论</li>
             )}
             {data.recentComments.map((comment) => (
-              <li key={comment.id} className="px-5 py-3">
+              <li key={comment.id} className="px-4 py-3 sm:px-5">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-sm font-medium text-fg">{comment.author}</span>
                   <StatusBadge status={comment.status} />

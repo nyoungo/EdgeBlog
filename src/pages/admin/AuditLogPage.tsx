@@ -86,11 +86,11 @@ export function AuditLogPage() {
             {meta.total != null ? `共 ${meta.total} 条记录` : '记录后台的重要操作'}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
           <Select
             value={action}
             onChange={(e) => setAction(e.target.value)}
-            wrapperClassName="w-36"
+            wrapperClassName="w-full sm:w-36"
             aria-label="按操作类型筛选"
           >
             {ACTION_GROUPS.map((g) => (
@@ -103,7 +103,7 @@ export function AuditLogPage() {
             type="search"
             placeholder="筛选本页..."
             value={filter}
-            wrapperClassName="w-48"
+            wrapperClassName="w-full sm:w-48"
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
@@ -120,26 +120,29 @@ export function AuditLogPage() {
       ) : (
         <Section title="日志明细" description="按时间倒序，每页 30 条。" icon="clock" bodyClassName="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[560px] text-sm sm:min-w-[720px]">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-faint">
-                  <th className="px-4 py-3 font-medium">时间</th>
-                  <th className="px-4 py-3 font-medium">操作者</th>
-                  <th className="px-4 py-3 font-medium">操作</th>
-                  <th className="px-4 py-3 font-medium">对象</th>
-                  <th className="px-4 py-3 font-medium">详情</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">时间</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">操作者</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">操作</th>
+                  {/* 手机上先让出「对象」列，表格横向滚动距离短一半。 */}
+                  <th className="hidden px-4 py-3 font-medium sm:table-cell">对象</th>
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">详情</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {visible.map((entry) => (
                   <tr key={entry.id} className="align-top transition-colors hover:bg-surface-2/50">
-                    <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDateTime(entry.created_at)}</td>
-                    <td className="px-4 py-3 text-fg">{entry.actor_name ?? '系统'}</td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-3 py-2.5 text-muted sm:px-4 sm:py-3">
+                      {formatDateTime(entry.created_at)}
+                    </td>
+                    <td className="px-3 py-2.5 sm:px-4 sm:py-3 text-fg">{entry.actor_name ?? '系统'}</td>
+                    <td className="px-3 py-2.5 sm:px-4 sm:py-3">
                       <span className="font-medium text-fg">{actionLabel(entry.action)}</span>
                       <span className="ml-1 font-mono text-[11px] text-faint">{entry.action}</span>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted">
+                    <td className="hidden whitespace-nowrap px-4 py-3 text-muted sm:table-cell">
                       {entry.target_type ? (
                         <span>
                           {entry.target_type}

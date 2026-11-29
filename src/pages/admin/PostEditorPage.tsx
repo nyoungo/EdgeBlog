@@ -490,14 +490,15 @@ export function PostEditorPage() {
           </div>
         </div>
       )}
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
         <div className="flex items-center gap-3">
           <Link to="/admin/posts" className="flex h-9 w-9 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg" aria-label="返回">
             <Icon name="arrowLeft" size={18} />
           </Link>
           <h1 className="text-xl font-bold tracking-tight text-fg">{editing ? '编辑文章' : '新建文章'}</h1>
         </div>
-        <div className="flex items-center gap-2">
+        {/* 手机上三个操作挤在一行会溢出，允许换行并让保存按钮留在最后。 */}
+        <div className="flex flex-wrap items-center gap-2">
           {dirty && (
             <span className="hidden items-center gap-1.5 text-xs text-warning sm:inline-flex">
               <span className="h-1.5 w-1.5 rounded-full bg-warning" />

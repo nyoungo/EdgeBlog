@@ -460,6 +460,28 @@ Worker 把图片 POST 过去、拿回二进制，全程 I/O，不占 CPU。实�
 > 直接 `uploadimg` 传一张几十字节的合法 PNG 读回长度最省事,也不会在草稿箱留东西。
 > 1×1 PNG 的手抄 base64 会被判 `40137 invalid image format`,自己用 zlib 编一张。
 
+### 草稿接口不能把文章归入合集/分类，别为它加下拉选项
+
+需求方提过「推送前选合集、定时任务也加个合集选项」。结论是**做不到**，也不该做 UI：
+
+- `draft/add` 的官方字段表（2026-11 版）只有 `article_type` / `title` / `author` /
+  `digest` / `content` / `content_source_url` / `thumb_media_id` /
+  `need_open_comment` / `only_fans_can_comment` / `image_info` / `cover_info` /
+  `product_info`，**没有合集、分类或标签字段**；`draft/update` 是同一套字段。
+  `freepublish/submit` 只收 `media_id`，也不带合集。
+- 公开接口里也**没有「列出 / 创建账号合集」的接口**。社区脚本
+  （`xiaohuailabs/xiaohu-wechat-format` 的 `--album`）往 `articles[]` 里塞
+  `album_id`，但它的 `list_albums` 最终自己改成了一句「微信官方 API 暂不支持获取
+  合集列表」，字段是否生效完全无法验证。按本项目「不凭 HTTP 200 / `errcode: 0`
+  声称已设置」的口径（未公开字段会被静默忽略，同 `copyright_type`），不能据此
+  在推送结果里写「已归入合集」。
+- 合集只能在公众号后台（草稿箱 → 发布页）手动勾选。需要提醒就在推送结果文案里
+  写一句，**不要**加合集下拉、更不要在 `automation_tasks` 里加合集列——那会暗示
+  功能已生效，而实际草稿还是在「未归入合集」状态。
+- 如果以后官方开放：合集 ID 只能从合集链接拿
+  （`mp.weixin.qq.com/mp/appmsgalbum?...&album_id=…`），所以至少要同时做「合集清单」
+  的维护，否则只能让用户手填一串数字。
+
 ## 图片处理(WASM)
 
 ### Workers 里没有 sharp/canvas，编解码用 `@jsquash/*`，且必须按相对路径 import `.wasm`
@@ -630,6 +652,22 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
   页码按钮在 `sm` 以下全部隐藏，否则 7–9 个按钮在 320px 屏幕上会撑出横向滚动条。
 - 正文在手机上回落 16px 字号、标题层级收紧（h2/h3 各降一档）；卡片、页头、页脚
   的大留白一律写成 `p-4 sm:p-5` / `mb-8 sm:mb-10`，桌面端视觉不变。
+
+### 后台手机端：抽屉导航 + 表格让列，而不是缩小字号
+
+后台页面结构和前台不同，不要把 `PageWithSidebar` 那套直接搬过来：
+
+- `AdminLayout` 的侧栏在 `<md` 是**浮层抽屉**（`fixed` + 半透明遮罩 + 内部滚动），
+  不要再改回「插在文档流里」：那样一展开菜单就会把整页正文推下去；
+- 宽表（文章列表、审计日志）只保留必要列：文章表在窄屏隐藏「更新时间」，
+  审计日志在窄屏隐藏「对象」，`min-w` 同时降到 560px；单元格内边距写
+  `px-3 py-2.5 sm:px-4 sm:py-3`。**不要靠缩小字号来塞列**；
+- 筛选条不要把 `w-36` / `w-56` 这类固定宽度直接铺在手机上：容器用
+  `grid grid-cols-2 gap-2 sm:flex sm:flex-wrap`，控件写 `w-full sm:w-36`；
+- 后台页头/操作组的 `flex` 一律带 `flex-wrap`（文章编辑器里的「推送类型 + 推送 + 保存」
+  在 360px 屏上会溢出），批量操作条在窄屏换行并去掉 `ml-auto`；
+- 媒体库格子手机上两列（`grid-cols-2 sm:grid-cols-4 …`），触屏没有 hover，
+  卡片操作浮层在窄屏必须常显，否则按钮看不见却仍可点中。
 
 ### 本地验证
 

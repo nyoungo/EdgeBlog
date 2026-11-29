@@ -127,7 +127,7 @@ export function CommentsAdminPage() {
   };
 
   const actionBtn =
-    'rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50';
+    'rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 sm:px-2.5 sm:py-1';
 
   return (
     <div className="w-full">
@@ -136,15 +136,15 @@ export function CommentsAdminPage() {
         <p className="mt-1 text-sm text-muted">{meta.total != null ? `共 ${meta.total} 条评论` : '审核与管理评论'}</p>
       </header>
 
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap gap-1 rounded-full bg-surface-2 p-1">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto rounded-full bg-surface-2 p-1 sm:mx-0 sm:flex-wrap sm:overflow-visible">
           {TABS.map((tab) => (
             <button
               key={tab.value}
               type="button"
               onClick={() => update({ status: tab.value })}
               className={cn(
-                'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                'shrink-0 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
                 status === tab.value ? 'bg-brand text-brand-fg' : 'text-muted hover:bg-surface-2 hover:text-fg',
               )}
             >
@@ -156,7 +156,7 @@ export function CommentsAdminPage() {
           type="search"
           placeholder="搜索作者或内容..."
           value={searchInput}
-          wrapperClassName="w-56"
+          wrapperClassName="w-full sm:w-56"
           onChange={(e) => setSearchInput(e.target.value)}
         />
       </div>
@@ -164,7 +164,7 @@ export function CommentsAdminPage() {
       {selected.size > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
           <span className="text-muted">已选择 {selected.size} 条</span>
-          <div className="ml-auto flex flex-wrap gap-2">
+          <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
             <Button size="sm" variant="secondary" loading={batchBusy} onClick={() => void runBatch('approved')}>
               通过
             </Button>
