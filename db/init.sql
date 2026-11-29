@@ -14,6 +14,8 @@
 --   * migrations/0010_wechat.sql
 --   * migrations/0011_post_pinned.sql
 --   * migrations/0012_automation_cover_describe.sql
+--   * migrations/0013_wechat_article_type.sql
+--   * migrations/0014_automation_times_of_day.sql
 --   * seed/seed.sql
 --
 -- Regenerate with: npm run db:bundle
@@ -631,12 +633,16 @@ ALTER TABLE automation_tasks
 
 -- ============================================================================
 -- Edge Blog — migration 0013
---   * automation_tasks.wechat_article_type —— 推公众号时用图文消息还是图片消息
---   * wechat_drafts.article_type            —— 既有草稿的消息类型
---   * wechat_drafts.images_json             —— newspic 永久素材 id 缓存
+--   * automation_tasks.wechat_article_type —— 定时任务推公众号时用图文还是图片消息
+--   * wechat_drafts.article_type            —— 记录既有草稿是哪种消息，重复推送时按它判断
+--   * wechat_drafts.images_json             —— newspic 已上传的永久素材 id 缓存
 --
--- 图片消息的 image_media_id 必须是永久素材 id（每篇最多 20 张），而永久素材有
--- 数量上限，重复推送必须复用旧 id；所以把 [{ url, mediaId }] 缓存在映射表里。
+-- 设计说明：
+--   * 图片消息（newspic）的 `image_media_id` 必须是永久素材 id，每篇最多 20 张；
+--     永久素材有数量上限，重复推送同一篇必须复用旧 id，否则会把素材库塞满。
+--     所以这里缓存 `[{ url, mediaId }]`，按去掉 fragment 的 URL 匹配。
+--   * 仍然是纯 `ALTER TABLE ADD COLUMN`，不做整表重建（避免 0009 那种级联删除）。
+--   * 默认值 'news' / '[]'，升级后行为与之前完全一致。
 -- ============================================================================
 
 ALTER TABLE automation_tasks
@@ -649,6 +655,24 @@ ALTER TABLE wechat_drafts
 
 ALTER TABLE wechat_drafts
   ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]';
+
+-- ---------------------------------------------------------------------------
+-- migrations/0014_automation_times_of_day.sql
+-- ---------------------------------------------------------------------------
+
+-- ============================================================================
+-- Edge Blog — migration 0014
+--   * automation_tasks.times_of_day —— 一天内的多个执行时刻（JSON 字符串数组）
+--
+-- 设计说明：
+--   * `time_of_day` 继续保留，存列表里的第一个时刻，兼容旧代码与旧客户端；
+--   * `times_of_day` 存完整列表（如 ["09:00","12:00","18:00"]），'[]' 表示
+--     沿用 `time_of_day` 的单一时刻；
+--   * 纯 `ALTER TABLE ADD COLUMN`，不重建表（避免 0009 那种级联删除）。
+-- ============================================================================
+
+ALTER TABLE automation_tasks
+  ADD COLUMN times_of_day TEXT NOT NULL DEFAULT '[]';
 
 -- ---------------------------------------------------------------------------
 -- seed/seed.sql

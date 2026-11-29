@@ -14,7 +14,7 @@
  *     并回填任务的 last_* 与下一个 `next_run_at`。
  */
 import type { AutomationPublishMode, AutomationTask, PostStatus } from '@shared/types';
-import { computeNextRun, type ScheduleInput } from '@shared/schedule';
+import { computeNextRun, parseTimesOfDayJson, type ScheduleInput } from '@shared/schedule';
 import { readAiSettings } from './ai';
 import { runToolAgent } from './ai-agent';
 import { recordAudit, type AuditActor } from './audit';
@@ -70,6 +70,7 @@ export function scheduleOf(task: AutomationTask): ScheduleInput {
   return {
     recurrence: task.recurrence,
     timeOfDay: task.time_of_day,
+    timesOfDay: parseTimesOfDayJson(task.times_of_day),
     weekday: task.weekday,
     dayOfMonth: task.day_of_month,
     startDate: task.start_date,

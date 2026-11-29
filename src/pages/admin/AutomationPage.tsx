@@ -10,6 +10,11 @@ import type {
 } from '@shared/types';
 import {
   computeNextRun,
+  describeSchedule,
+  MAX_TIMES_PER_DAY,
+  normalizeTimesOfDay,
+  parseTimeOfDay,
+  parseTimesOfDayJson,
   RECURRENCE_LABELS,
   WEEKDAY_LABELS,
   type ScheduleInput,
@@ -48,7 +53,8 @@ interface FormState {
   coverDescribe: boolean;
   publishMode: AutomationPublishMode;
   recurrence: AutomationRecurrence;
-  timeOfDay: string;
+  /** 一天内的多个执行时刻（北京时间），升序；'once' 只用第一个。 */
+  timesOfDay: string[];
   weekday: string;
   dayOfMonth: string;
   startDate: string;
@@ -72,7 +78,7 @@ function emptyForm(): FormState {
     coverDescribe: false,
     publishMode: 'draft',
     recurrence: 'daily',
-    timeOfDay: '09:00',
+    timesOfDay: ['09:00'],
     weekday: '1',
     dayOfMonth: '1',
     startDate: todayUtc8(),
@@ -84,6 +90,10 @@ function emptyForm(): FormState {
 }
 
 function toForm(task: AutomationTaskView): FormState {
+  const times = normalizeTimesOfDay({
+    timeOfDay: task.time_of_day,
+    timesOfDay: parseTimesOfDayJson(task.times_of_day),
+  });
   return {
     name: task.name,
     prompt: task.prompt,
@@ -95,7 +105,7 @@ function toForm(task: AutomationTaskView): FormState {
     coverDescribe: task.cover_describe === 1,
     publishMode: task.publish_mode,
     recurrence: task.recurrence,
-    timeOfDay: task.time_of_day,
+    timesOfDay: times.length > 0 ? times : ['09:00'],
     weekday: String(task.weekday),
     dayOfMonth: String(task.day_of_month),
     startDate: task.start_date,
@@ -109,11 +119,25 @@ function toForm(task: AutomationTaskView): FormState {
 function scheduleOf(form: FormState): ScheduleInput {
   return {
     recurrence: form.recurrence,
-    timeOfDay: form.timeOfDay,
+    timeOfDay: form.timesOfDay[0] ?? '09:00',
+    timesOfDay: form.timesOfDay,
     weekday: Number.parseInt(form.weekday, 10) || 0,
     dayOfMonth: Number.parseInt(form.dayOfMonth, 10) || 1,
     startDate: form.startDate,
     endDate: form.endDate.trim() || null,
+  };
+}
+
+/** 列表里展示任务排期（数据库字段 → ScheduleInput）。 */
+function scheduleOfTask(task: AutomationTaskView): ScheduleInput {
+  return {
+    recurrence: task.recurrence,
+    timeOfDay: task.time_of_day,
+    timesOfDay: parseTimesOfDayJson(task.times_of_day),
+    weekday: task.weekday,
+    dayOfMonth: task.day_of_month,
+    startDate: task.start_date,
+    endDate: task.end_date,
   };
 }
 
@@ -157,6 +181,32 @@ export function AutomationPage() {
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  const setTimeAt = (index: number, value: string) =>
+    setForm((prev) => {
+      const next = [...prev.timesOfDay];
+      next[index] = value;
+      return { ...prev, timesOfDay: next };
+    });
+
+  const addTime = () =>
+    setForm((prev) => {
+      if (prev.timesOfDay.length >= MAX_TIMES_PER_DAY) return prev;
+      // 默认比最后一个时刻晚 3 小时，避免新条目和已有时间挤在一起。
+      const last = parseTimeOfDay(prev.timesOfDay[prev.timesOfDay.length - 1] ?? '09:00');
+      const nextHour = last ? (last.hours + 3) % 24 : 12;
+      return {
+        ...prev,
+        timesOfDay: [...prev.timesOfDay, `${String(nextHour).padStart(2, '0')}:00`],
+      };
+    });
+
+  const removeTime = (index: number) =>
+    setForm((prev) =>
+      prev.timesOfDay.length <= 1
+        ? prev
+        : { ...prev, timesOfDay: prev.timesOfDay.filter((_, i) => i !== index) },
+    );
+
   const previewNext = useMemo(() => computeNextRun(scheduleOf(form), new Date()), [form]);
 
   const openCreate = () => {
@@ -177,6 +227,14 @@ export function AutomationPage() {
     if (form.coverMode === 'fallback' && !form.coverUrl.trim()) {
       return error('指定封面需要填写图片地址');
     }
+    if (form.timesOfDay.some((time) => !parseTimeOfDay(time))) {
+      return error('请填写完整的执行时间');
+    }
+    const times = normalizeTimesOfDay({
+      timeOfDay: form.timesOfDay[0] ?? '',
+      timesOfDay: form.timesOfDay,
+    });
+    if (times.length === 0) return error('请至少填写一个执行时间');
 
     const payload = {
       name: form.name.trim(),
@@ -192,7 +250,8 @@ export function AutomationPage() {
       coverDescribe: form.coverMode === 'fallback' && form.coverDescribe,
       publishMode: form.publishMode,
       recurrence: form.recurrence,
-      timeOfDay: form.timeOfDay,
+      timeOfDay: times[0] ?? '09:00',
+      timesOfDay: times,
       weekday: Number.parseInt(form.weekday, 10) || 0,
       dayOfMonth: Number.parseInt(form.dayOfMonth, 10) || 1,
       startDate: form.startDate,
@@ -327,7 +386,8 @@ export function AutomationPage() {
                     <p className="mt-1 line-clamp-2 text-sm text-muted">{task.prompt}</p>
 
                     <p className="mt-1.5 text-xs text-faint">
-                      下次运行：{task.enabled === 1 && task.next_run_at ? formatUtc8(task.next_run_at) : '未排期'}
+                      {describeSchedule(scheduleOfTask(task))} · 下次运行：
+                      {task.enabled === 1 && task.next_run_at ? formatUtc8(task.next_run_at) : '未排期'}
                       {task.last_run_at && ` · 上次运行：${formatUtc8(task.last_run_at)}`}
                       {task.end_date && ` · 至 ${task.end_date}`}
                     </p>
@@ -523,20 +583,74 @@ export function AutomationPage() {
             <Select
               label="周期"
               value={form.recurrence}
-              onChange={(e) => set('recurrence', e.target.value as AutomationRecurrence)}
+              onChange={(e) => {
+                const next = e.target.value as AutomationRecurrence;
+                setForm((prev) => ({
+                  ...prev,
+                  recurrence: next,
+                  // 「仅一次」只有一个时刻，切过去时保留最早的。
+                  timesOfDay: next === 'once' ? prev.timesOfDay.slice(0, 1) : prev.timesOfDay,
+                }));
+              }}
             >
               <option value="once">仅一次</option>
               <option value="daily">每天</option>
               <option value="weekly">每周</option>
               <option value="monthly">每月</option>
             </Select>
-            <Input
-              label="执行时间"
-              type="time"
-              value={form.timeOfDay}
-              onChange={(e) => set('timeOfDay', e.target.value)}
-              hint="北京时间"
-            />
+            {form.recurrence === 'once' ? (
+              <Input
+                label="执行时间"
+                type="time"
+                value={form.timesOfDay[0] ?? '09:00'}
+                onChange={(e) => setTimeAt(0, e.target.value)}
+                hint="北京时间"
+              />
+            ) : (
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium text-fg">执行时间</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={addTime}
+                    disabled={form.timesOfDay.length >= MAX_TIMES_PER_DAY}
+                  >
+                    <Icon name="plus" size={14} />
+                    添加时间
+                  </Button>
+                </div>
+                <p className="text-xs text-faint">
+                  北京时间；同一天可设置多个时间（最多 {MAX_TIMES_PER_DAY} 个），到点各生成一篇。
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {form.timesOfDay.map((time, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <Input
+                        type="time"
+                        aria-label={`执行时间 ${index + 1}`}
+                        value={time}
+                        onChange={(e) => setTimeAt(index, e.target.value)}
+                        wrapperClassName="flex-1"
+                      />
+                      {form.timesOfDay.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeTime(index)}
+                          title="删除这个时间"
+                          className="text-danger hover:bg-danger/10 hover:text-danger"
+                        >
+                          <Icon name="trash" size={15} />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {form.recurrence === 'weekly' && (
               <Select label="星期" value={form.weekday} onChange={(e) => set('weekday', e.target.value)}>
                 {WEEKDAY_LABELS.map((label, index) => (

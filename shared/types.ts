@@ -225,9 +225,9 @@ export type AutomationLastStatus = AutomationRunStatus | 'running';
 /**
  * 一条定时自动写文任务。
  *
- * 排期字段（recurrence / time_of_day / weekday / day_of_month / start_date /
- * end_date）全部是 UTC+8（北京时间）语义；`next_run_at` 是换算后的 UTC 时间，
- * 与 posts.published_at 等使用同一 SQLite `YYYY-MM-DD HH:MM:SS` 格式。
+ * 排期字段（recurrence / time_of_day / times_of_day / weekday / day_of_month /
+ * start_date / end_date）全部是 UTC+8（北京时间）语义；`next_run_at` 是换算后的
+ * UTC 时间，与 posts.published_at 等使用同一 SQLite `YYYY-MM-DD HH:MM:SS` 格式。
  */
 export interface AutomationTask {
   id: number;
@@ -245,8 +245,10 @@ export interface AutomationTask {
   cover_describe: 0 | 1;
   publish_mode: AutomationPublishMode;
   recurrence: AutomationRecurrence;
-  /** 'HH:MM'（UTC+8）。 */
+  /** 'HH:MM'（UTC+8）：首个执行时刻；兼容旧客户端与旧数据。 */
   time_of_day: string;
+  /** JSON 字符串数组：一天内的多个执行时刻（'HH:MM'，UTC+8）；'[]' 表示沿用 time_of_day。 */
+  times_of_day: string;
   /** 0=周日 … 6=周六（weekly 有效）。 */
   weekday: number;
   /** 1–31（monthly 有效）。 */

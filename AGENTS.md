@@ -24,6 +24,21 @@
 「固定高频轮询（`*/5 * * * *`）+ `automation_tasks.next_run_at` 判到期」的方案；
 排期字段按 UTC+8 语义收/发，换算成 UTC 后存入 `next_run_at`。
 
+### 「一天多次」用 `times_of_day` 存列表，`time_of_day` 只保留第一个时刻
+
+定时任务支持同一天多个执行时刻（`migrations/0014`）。为了兼容旧数据与旧客户端：
+
+- `time_of_day` 继续存在，固定写列表里的**第一个**时刻；
+- `times_of_day` 存完整 JSON 数组（如 `["09:00","12:00","18:00"]`），`'[]'` 表示沿用
+  `time_of_day`；
+- `shared/schedule.ts` 的 `normalizeTimesOfDay()` 是唯一口径：`timesOfDay` 非空时以它
+  为准，否则退回 `timeOfDay`；去重、升序后再算下一次；
+- 局部更新（例如列表里只提交 `{ enabled: false }`）必须保留数据库里的
+  `times_of_day`；只提交 `timeOfDay` 时视为「改成单一时刻」，不要把它和旧列表合并，
+  否则旧时刻会残留；
+- `once` 只允许一个时刻，`validateSchedule()` 会拒绝多个；界面上切换周期时自动裁到
+  最早那个。
+
 ### Workers Custom Domain 要求域名是本账户内的 zone（与 Pages 不同）
 
 Pages 支持用**外部 DNS 的 CNAME** 接入自定义域（域名不必托管在 Cloudflare）；Workers

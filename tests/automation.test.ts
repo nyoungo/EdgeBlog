@@ -5,6 +5,7 @@ import { AI_DEFAULTS } from '../shared/settings-defaults';
 import {
   computeNextRun,
   describeSchedule,
+  MAX_TIMES_PER_DAY,
   parseLocalDate,
   parseTimeOfDay,
   validateSchedule,
@@ -91,6 +92,31 @@ describe('computeNextRun', () => {
     expect(next).toBe('2026-02-28 01:00:00');
   });
 
+  it('supports several run times per day', () => {
+    // 故意乱序传入，排期应当去重、升序后再计算。
+    const multi = { ...BASE, timesOfDay: ['18:00', '09:00'] };
+    // 08:00（UTC+8）→ 当天 09:00。
+    expect(computeNextRun(multi, new Date('2026-03-01T00:00:00Z'))).toBe('2026-03-01 01:00:00');
+    // 10:00（UTC+8）→ 当天 18:00。
+    expect(computeNextRun(multi, new Date('2026-03-01T02:00:00Z'))).toBe('2026-03-01 10:00:00');
+    // 19:00（UTC+8）→ 次日 09:00。
+    expect(computeNextRun(multi, new Date('2026-03-01T11:00:00Z'))).toBe('2026-03-02 01:00:00');
+  });
+
+  it('picks the next time slot on the requested weekday', () => {
+    const multi = { ...BASE, recurrence: 'weekly' as const, weekday: 1, timesOfDay: ['09:00', '18:00'] };
+    // 周一 10:00（UTC+8）→ 仍是本周一 18:00。
+    expect(computeNextRun(multi, new Date('2026-03-02T02:00:00Z'))).toBe('2026-03-02 10:00:00');
+  });
+
+  it('does not run monthly before the start date in the same month', () => {
+    const next = computeNextRun(
+      { ...BASE, recurrence: 'monthly', dayOfMonth: 15, startDate: '2026-02-20' },
+      new Date('2026-02-01T00:00:00Z'),
+    );
+    expect(next).toBe('2026-03-15 01:00:00');
+  });
+
   it('stops when the end date is passed', () => {
     const from = new Date('2026-03-10T00:00:00Z');
     const next = computeNextRun({ ...BASE, endDate: '2026-03-05' }, from);
@@ -109,6 +135,9 @@ describe('describeSchedule', () => {
     expect(describeSchedule({ ...BASE, recurrence: 'weekly', weekday: 3 })).toBe('每周三 09:00');
     expect(describeSchedule({ ...BASE, recurrence: 'monthly', dayOfMonth: 15 })).toBe('每月 15 日 09:00');
     expect(describeSchedule({ ...BASE, recurrence: 'once' })).toBe('2026-03-01 09:00');
+    expect(describeSchedule({ ...BASE, timesOfDay: ['09:00', '12:00', '18:00'] })).toBe(
+      '每天 09:00、12:00、18:00',
+    );
   });
 });
 
@@ -124,6 +153,21 @@ describe('validateSchedule', () => {
   it('rejects malformed time and dates', () => {
     expect(validateSchedule({ ...BASE, timeOfDay: '25:00' })).toContain('HH:MM');
     expect(validateSchedule({ ...BASE, startDate: '2026-02-30' })).toContain('起始日期');
+  });
+
+  it('validates every extra run time', () => {
+    expect(validateSchedule({ ...BASE, timesOfDay: ['09:00', '25:00'] })).toContain('HH:MM');
+    expect(validateSchedule({ ...BASE, timesOfDay: ['09:00', '18:00'] })).toBeNull();
+  });
+
+  it('only allows one time for a once task and caps the daily list', () => {
+    expect(validateSchedule({ ...BASE, recurrence: 'once', timesOfDay: ['09:00', '18:00'] })).toContain(
+      '仅一次',
+    );
+    const tooMany = Array.from({ length: MAX_TIMES_PER_DAY + 1 }, (_, i) =>
+      `${String(i).padStart(2, '0')}:00`,
+    );
+    expect(validateSchedule({ ...BASE, timesOfDay: tooMany })).toContain('最多');
   });
 });
 

@@ -17,6 +17,9 @@ import type { AutomationTaskView, PostStatus } from '@shared/types';
 import {
   computeNextRun,
   describeSchedule,
+  MAX_TIMES_PER_DAY,
+  normalizeTimesOfDay,
+  parseTimesOfDayJson,
   RECURRENCE_LABELS,
   validateSchedule,
   type ScheduleInput,
@@ -64,6 +67,8 @@ const taskBody = z.object({
   publishMode: PUBLISH_MODE.optional(),
   recurrence: RECURRENCE,
   timeOfDay: TIME,
+  /** 一天内的多个执行时刻（UTC+8）；留空则只用 timeOfDay。 */
+  timesOfDay: z.array(TIME).max(MAX_TIMES_PER_DAY).optional(),
   weekday: z.number().int().min(0).max(6).optional(),
   dayOfMonth: z.number().int().min(1).max(31).optional(),
   startDate: DATE,
@@ -107,6 +112,7 @@ async function displayName(env: Env, user: SessionUser): Promise<string> {
 function scheduleInputOf(body: {
   recurrence: ScheduleInput['recurrence'];
   timeOfDay: string;
+  timesOfDay?: string[];
   weekday?: number;
   dayOfMonth?: number;
   startDate: string;
@@ -115,6 +121,7 @@ function scheduleInputOf(body: {
   return {
     recurrence: body.recurrence,
     timeOfDay: body.timeOfDay,
+    timesOfDay: body.timesOfDay ?? [],
     weekday: body.weekday ?? 1,
     dayOfMonth: body.dayOfMonth ?? 1,
     startDate: body.startDate,
@@ -174,6 +181,8 @@ automationRoutes.post('/', async (c) => {
   const schedule = scheduleInputOf(body);
   const scheduleError = validateSchedule(schedule);
   if (scheduleError) throw AppError.badRequest(scheduleError);
+  // 归一化后再落库：去重、升序，time_of_day 固定存第一个时刻。
+  const times = normalizeTimesOfDay(schedule);
 
   if (body.coverMode === 'fallback' && !isUsableCoverSource(body.coverUrl)) {
     throw AppError.badRequest('指定封面需要填写图片地址:http(s) 直链,或从媒体库选择一张图片');
@@ -191,9 +200,9 @@ automationRoutes.post('/', async (c) => {
     c.env,
     `INSERT INTO automation_tasks
        (name, prompt, column_id, tags_json, cover_mode, cover_prompt, cover_url, cover_describe, publish_mode,
-        recurrence, time_of_day, weekday, day_of_month, start_date, end_date,
+        recurrence, time_of_day, times_of_day, weekday, day_of_month, start_date, end_date,
         enabled, wechat_push, wechat_article_type, next_run_at, created_by, created_by_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     body.name,
     body.prompt,
     columnId,
@@ -204,7 +213,8 @@ automationRoutes.post('/', async (c) => {
     coverDescribe ? 1 : 0,
     body.publishMode ?? 'draft',
     body.recurrence,
-    body.timeOfDay,
+    times[0] ?? body.timeOfDay,
+    JSON.stringify(times),
     body.weekday ?? 1,
     body.dayOfMonth ?? 1,
     body.startDate,
@@ -239,9 +249,18 @@ automationRoutes.put('/:id', async (c) => {
   const body = await parseJson(c, taskUpdateBody);
 
   // 合并后的排期字段：以本次提交为准，未提交的沿用旧值。
+  // timesOfDay 显式提交时以它为准；只提交 timeOfDay 时视为单一时刻；
+  // 两者都没提交才沿用数据库里的多时刻列表。
+  const mergedTimes =
+    body.timesOfDay !== undefined
+      ? body.timesOfDay
+      : body.timeOfDay !== undefined
+        ? [body.timeOfDay]
+        : parseTimesOfDayJson(existing.times_of_day);
   const merged: ScheduleInput = {
     recurrence: body.recurrence ?? existing.recurrence,
     timeOfDay: body.timeOfDay ?? existing.time_of_day,
+    timesOfDay: mergedTimes,
     weekday: body.weekday ?? existing.weekday,
     dayOfMonth: body.dayOfMonth ?? existing.day_of_month,
     startDate: body.startDate ?? existing.start_date,
@@ -249,6 +268,7 @@ automationRoutes.put('/:id', async (c) => {
   };
   const scheduleError = validateSchedule(merged);
   if (scheduleError) throw AppError.badRequest(scheduleError);
+  const times = normalizeTimesOfDay(merged);
 
   const columnId =
     body.columnId === undefined ? existing.column_id : await resolveColumnId(c.env, body.columnId);
@@ -271,7 +291,8 @@ automationRoutes.put('/:id', async (c) => {
     c.env,
     `UPDATE automation_tasks SET
         name = ?, prompt = ?, column_id = ?, tags_json = ?, cover_mode = ?, cover_prompt = ?,
-        cover_url = ?, cover_describe = ?, publish_mode = ?, recurrence = ?, time_of_day = ?, weekday = ?, day_of_month = ?,
+        cover_url = ?, cover_describe = ?, publish_mode = ?, recurrence = ?, time_of_day = ?, times_of_day = ?,
+        weekday = ?, day_of_month = ?,
         start_date = ?, end_date = ?, enabled = ?, wechat_push = ?, wechat_article_type = ?,
         next_run_at = ?, updated_at = datetime('now')
       WHERE id = ?`,
@@ -285,7 +306,8 @@ automationRoutes.put('/:id', async (c) => {
     coverDescribe ? 1 : 0,
     body.publishMode ?? existing.publish_mode,
     merged.recurrence,
-    merged.timeOfDay,
+    times[0] ?? merged.timeOfDay,
+    JSON.stringify(times),
     merged.weekday,
     merged.dayOfMonth,
     merged.startDate,
