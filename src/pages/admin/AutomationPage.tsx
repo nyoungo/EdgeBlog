@@ -326,7 +326,7 @@ export function AutomationPage() {
             到点自动用 AI 生成文章与封面，按任务设置保存为草稿或直接发布；时间按北京时间（UTC+8）。
           </p>
         </div>
-        <Button onClick={openCreate}>
+        <Button className="w-full sm:w-auto" onClick={openCreate}>
           <Icon name="plus" size={16} />
           新建任务
         </Button>
@@ -357,10 +357,12 @@ export function AutomationPage() {
             const status = task.last_status ? LAST_STATUS[task.last_status] : null;
             return (
               <Card key={task.id} variant="section" className="p-4">
-                <div className="flex flex-wrap items-start gap-4">
+                {/* 手机上操作组不再和正文抢同一行：以前 5 个按钮 shrink-0，
+                    正文被挤成一条窄列，徽标只能一个一行地竖着排。 */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:gap-4">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-fg">{task.name}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className="break-words font-medium text-fg">{task.name}</span>
                       {task.enabled === 1 ? (
                         <Badge tone="success">已启用</Badge>
                       ) : (
@@ -409,10 +411,11 @@ export function AutomationPage() {
                     )}
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap gap-1">
+                  <div className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:justify-end">
                     <Button
                       size="sm"
                       variant="secondary"
+                      className="flex-1 basis-28 sm:flex-none sm:basis-auto"
                       loading={running === task.id}
                       onClick={() => void runNow(task)}
                       title="立即执行一次"

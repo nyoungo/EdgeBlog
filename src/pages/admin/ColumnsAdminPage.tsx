@@ -184,7 +184,8 @@ export function ColumnsAdminPage() {
                 )}
               </div>
 
-              <div className="min-w-0 flex-1">
+              {/* 窄屏给正文留最小宽度，操作组放不下就自动换到下一行右侧。 */}
+              <div className="min-w-[10rem] flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     to={`/columns/${column.slug}`}
@@ -213,7 +214,7 @@ export function ColumnsAdminPage() {
                 </p>
               </div>
 
-              <div className="flex shrink-0 gap-1">
+              <div className="flex shrink-0 gap-1 max-sm:ml-auto">
                 <Button size="sm" variant="ghost" onClick={() => openEdit(column)} title="编辑">
                   <Icon name="pencil" size={15} />
                 </Button>

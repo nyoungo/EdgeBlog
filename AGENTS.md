@@ -666,6 +666,9 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
   `grid grid-cols-2 gap-2 sm:flex sm:flex-wrap`，控件写 `w-full sm:w-36`；
 - 后台页头/操作组的 `flex` 一律带 `flex-wrap`（文章编辑器里的「推送类型 + 推送 + 保存」
   在 360px 屏上会溢出），批量操作条在窄屏换行并去掉 `ml-auto`；
+- 卡片里的「正文 + 操作按钮」不要写成 `正文 flex-1` + `操作 shrink-0` 并排：窄屏上
+  操作组会把正文挤成一条竖排徽标的窄列（定时发文卡片就是这样坏掉的）。要么在
+  `<sm` 上 `flex-col` 堆叠，要么给正文 `min-w-[10rem]` 让操作组换行并 `max-sm:ml-auto`；
 - 媒体库格子手机上两列（`grid-cols-2 sm:grid-cols-4 …`），触屏没有 hover，
   卡片操作浮层在窄屏必须常显，否则按钮看不见却仍可点中。
 
