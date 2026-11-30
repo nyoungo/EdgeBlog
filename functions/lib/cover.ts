@@ -142,8 +142,20 @@ const COVER_VISION_SYSTEM_PROMPT = [
   '用户会给出一张将作为文章封面的图片，请用中文客观描述画面内容，作为写作素材。',
   '只描述你实际看到的内容：主体、场景、构图、风格、色彩、画面中可辨认的文字。',
   '不要猜测拍摄地点或人物身份，不要评价图片好坏，不要输出标题、列表或解释。',
-  '只输出一段 120–200 字的描述。',
+  '不要压缩篇幅，也不要设定字数上限：画面里的每个可见元素都要写到——主体及其姿态、服饰、表情与眼神，',
+  '前后景与陪体，光线方向、明暗层次、色调与饱和度，材质与纹理，构图与视角，画风与笔触，',
+  '以及画面中出现的所有文字（原样抄录）。宁长勿略，细节越完整越好。',
+  '只输出描述正文，不要写「这张图片展示了」这类开场，也不要分段标题。',
 ].join('\n');
+
+/**
+ * 读图请求的 token 预算下限。
+ *
+ * 封面描述要完整写清细节，比「一句话概括」长得多；「AI 设置」里的 maxTokens
+ * 通常按正文生成偏好配置，可能偏小并在这里截断描述，所以取两者中较大的一个。
+ */
+const VISION_MIN_TOKENS = 4096;
+const VISION_MAX_TOKENS = 32_000;
 
 /** Uint8Array → base64；分块拼接避免大图把调用栈打爆。 */
 function bytesToBase64(bytes: Uint8Array): string {
@@ -199,7 +211,14 @@ export async function describeCoverImage(env: Env, imageUrl: string, topic: stri
     },
   ];
 
-  const { text } = await aiChatComplete(env, messages, undefined, VISION_TIMEOUT_MS, visionModel);
+  const { text } = await aiChatComplete(
+    env,
+    messages,
+    undefined,
+    VISION_TIMEOUT_MS,
+    visionModel,
+    Math.min(VISION_MAX_TOKENS, Math.max(VISION_MIN_TOKENS, ai.maxTokens)),
+  );
   const description = text.trim();
   if (!description) throw AppError.upstream('视觉模型未返回图片描述');
   return description;

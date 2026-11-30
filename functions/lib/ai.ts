@@ -499,10 +499,17 @@ export async function aiChatComplete(
   timeoutMs?: number,
   /** 覆盖设置里的主模型（读图时用独立的视觉模型）。 */
   modelOverride?: string,
+  /** 覆盖设置里的最大 token（读图这类需要更长输出的场景）。 */
+  maxTokensOverride?: number,
 ): Promise<AiCompletion> {
   const ai = await readAiSettings(env);
   if (!ai.enabled) throw AppError.badRequest('AI 功能尚未启用，请先在「AI 设置」中开启');
   const modelName = modelOverride?.trim() || ai.model;
+  // 覆盖值只用于「这一次调用要写得更长」的场景，仍夹在同一上限内。
+  const tokenBudget =
+    maxTokensOverride && maxTokensOverride > 0
+      ? Math.min(32_000, Math.max(64, Math.round(maxTokensOverride)))
+      : ai.maxTokens;
   if (!modelName) throw AppError.badRequest('尚未配置 AI 模型名称');
 
   // 调用方只在需要更紧的上限时（如工具循环的剩余预算）才传超时，
@@ -522,7 +529,7 @@ export async function aiChatComplete(
       // The binding requires a string content (it rejects null).
       messages: messages.map((message) => ({ ...message, content: message.content ?? '' })),
       temperature: ai.temperature,
-      max_tokens: ai.maxTokens,
+      max_tokens: tokenBudget,
     };
     if (tools && tools.length > 0) {
       inputs.tools = tools;
@@ -544,7 +551,7 @@ export async function aiChatComplete(
       }
     };
 
-    let payload = await run(ai.maxTokens);
+    let payload = await run(tokenBudget);
     let text = extractAiText(payload);
     let toolCalls = extractToolCalls(payload);
 
@@ -554,9 +561,9 @@ export async function aiChatComplete(
     if (!text && toolCalls.length === 0 && finishReasonOf(payload) === 'length') {
       const retryTokens = Math.min(
         REASONING_RETRY_MAX_TOKENS,
-        Math.max(REASONING_RETRY_MIN_TOKENS, ai.maxTokens * 2),
+        Math.max(REASONING_RETRY_MIN_TOKENS, tokenBudget * 2),
       );
-      if (retryTokens > ai.maxTokens) {
+      if (retryTokens > tokenBudget) {
         payload = await run(retryTokens);
         text = extractAiText(payload);
         toolCalls = extractToolCalls(payload);
@@ -584,7 +591,7 @@ export async function aiChatComplete(
     model: modelName,
     messages,
     temperature: ai.temperature,
-    max_tokens: ai.maxTokens,
+    max_tokens: tokenBudget,
   };
   if (tools && tools.length > 0) {
     body.tools = tools;

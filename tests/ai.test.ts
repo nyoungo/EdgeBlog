@@ -88,6 +88,19 @@ describe('extractReasoning', () => {
 });
 
 describe('aiChatComplete (cloudflare)', () => {
+  it('maxTokensOverride 覆盖设置里的 max_tokens', async () => {
+    const budgets: number[] = [];
+    const env = fakeEnv({ model: '@cf/zai-org/glm-4.7-flash', maxTokens: 512 }, {
+      run: async (_model: string, inputs: { max_tokens: number }) => {
+        budgets.push(inputs.max_tokens);
+        return { choices: [{ finish_reason: 'stop', message: { content: '详细描述' } }] };
+      },
+    });
+
+    await aiChatComplete(env, [{ role: 'user', content: '描述这张图' }], undefined, undefined, undefined, 4096);
+    expect(budgets).toEqual([4096]);
+  });
+
   it('retries with a larger token budget when reasoning exhausts max_tokens', async () => {
     const budgets: number[] = [];
     const env = fakeEnv({ model: '@cf/zai-org/glm-4.7-flash', maxTokens: 256 }, {
