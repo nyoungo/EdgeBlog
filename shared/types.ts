@@ -714,6 +714,14 @@ export interface AiSettings {
   /** Monid 搜索网关（api.monid.ai）的 API Key，仅用于后台助手的联网搜索。 */
   monidApiKey: string;
   model: string;
+  /**
+   * 读图（视觉）模型，只用于「看图写文」时解析封面画面。
+   *
+   * 留空 = 不做封面描述：多数文本模型（DeepSeek 等）根本不看图片，硬发过去
+   * 只会按文章主题编一段描述，看起来像解析结果、其实是幻觉。与主模型共用
+   * provider / baseUrl / apiKey，只有模型名不同。
+   */
+  visionModel: string;
   temperature: number;
   maxTokens: number;
   /** 单次 AI 请求的最长等待时间（毫秒），后台「AI 设置」可调，默认 5 分钟。 */

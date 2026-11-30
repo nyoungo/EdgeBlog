@@ -124,6 +124,7 @@ function normalize(value: unknown): AiSettings {
     apiKey: str(src['apiKey'], AI_DEFAULTS.apiKey).trim(),
     monidApiKey: str(src['monidApiKey'], AI_DEFAULTS.monidApiKey).trim(),
     model: str(src['model'], AI_DEFAULTS.model).trim(),
+    visionModel: str(src['visionModel'], AI_DEFAULTS.visionModel).trim(),
     temperature: Math.min(2, Math.max(0, num(src['temperature'], AI_DEFAULTS.temperature))),
     maxTokens: Math.min(32_000, Math.max(64, Math.round(num(src['maxTokens'], AI_DEFAULTS.maxTokens)))),
     timeoutMs: Math.min(
@@ -496,10 +497,13 @@ export async function aiChatComplete(
   messages: ChatMessage[],
   tools?: AiToolDefinition[],
   timeoutMs?: number,
+  /** 覆盖设置里的主模型（读图时用独立的视觉模型）。 */
+  modelOverride?: string,
 ): Promise<AiCompletion> {
   const ai = await readAiSettings(env);
   if (!ai.enabled) throw AppError.badRequest('AI 功能尚未启用，请先在「AI 设置」中开启');
-  if (!ai.model) throw AppError.badRequest('尚未配置 AI 模型名称');
+  const modelName = modelOverride?.trim() || ai.model;
+  if (!modelName) throw AppError.badRequest('尚未配置 AI 模型名称');
 
   // 调用方只在需要更紧的上限时（如工具循环的剩余预算）才传超时，
   // 否则一律用「AI 设置」里的值。
@@ -512,7 +516,7 @@ export async function aiChatComplete(
 
     const aiBinding = env.AI;
     // 兼容早期版本误存进设置的 UUID 模型名。
-    const model = await resolveCloudflareModel(aiBinding, ai.model);
+    const model = await resolveCloudflareModel(aiBinding, modelName);
 
     const inputs: Record<string, unknown> = {
       // The binding requires a string content (it rejects null).
@@ -577,7 +581,7 @@ export async function aiChatComplete(
   if (!base) throw AppError.badRequest('尚未配置 AI 接口地址（Base URL）');
 
   const body: Record<string, unknown> = {
-    model: ai.model,
+    model: modelName,
     messages,
     temperature: ai.temperature,
     max_tokens: ai.maxTokens,

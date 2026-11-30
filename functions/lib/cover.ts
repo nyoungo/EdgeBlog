@@ -163,6 +163,17 @@ function bytesToBase64(bytes: Uint8Array): string {
  * 避免模型侧无法访问本站相对地址。
  */
 export async function describeCoverImage(env: Env, imageUrl: string, topic: string): Promise<string> {
+  const ai = await readAiSettings(env);
+  const visionModel = ai.visionModel.trim();
+  // 文本模型（DeepSeek 等）普遍不支持图片输入：把 image_url 发过去不会报错，
+  // 它只会照着「文章主题」编一段描述，看起来像解析结果、其实是幻觉。所以必须
+  // 显式配置一个视觉模型，没配就明确跳过，而不是拿编出来的内容当封面描述。
+  if (!visionModel) {
+    throw AppError.badRequest(
+      '未配置读图模型：请在「AI 设置」里填写支持图片输入的视觉模型（如 gpt-4o、qwen-vl-max）',
+    );
+  }
+
   const source = await loadImageSource(env, imageUrl, {
     maxSize: VISION_IMAGE_MAX_SIZE,
     maxSizeMessage: `封面图超过 ${VISION_IMAGE_MAX_SIZE / 1024 / 1024}MB，无法用于图片描述`,
@@ -188,7 +199,7 @@ export async function describeCoverImage(env: Env, imageUrl: string, topic: stri
     },
   ];
 
-  const { text } = await aiChatComplete(env, messages, undefined, VISION_TIMEOUT_MS);
+  const { text } = await aiChatComplete(env, messages, undefined, VISION_TIMEOUT_MS, visionModel);
   const description = text.trim();
   if (!description) throw AppError.upstream('视觉模型未返回图片描述');
   return description;

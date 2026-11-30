@@ -197,6 +197,7 @@ export const AI_DEFAULTS: AiSettings = {
   apiKey: '',
   monidApiKey: '',
   model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  visionModel: '',
   temperature: 0.7,
   maxTokens: 2048,
   timeoutMs: 300_000,

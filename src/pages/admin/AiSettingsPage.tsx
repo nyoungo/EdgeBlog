@@ -481,6 +481,23 @@ export function AiSettingsPage() {
           )}
 
           <div className="border-t border-border/40 pt-4">
+            <p className="mb-3 text-xs text-faint">
+              读图模型：仅在封面勾选「用封面图生成正文素材」时使用；留空则不做画面描述
+            </p>
+            <Input
+              label="读图模型（视觉，选填）"
+              value={form.visionModel}
+              onChange={(e) => set('visionModel', e.target.value)}
+              placeholder={
+                isCloudflare
+                  ? '@cf/meta/llama-3.2-11b-vision-instruct'
+                  : 'gpt-4o / qwen-vl-max 等支持图片输入的模型'
+              }
+              hint="与上方服务商共用接口地址与 Key。纯文本模型（如 deepseek-chat）不看图片，只会按文章主题编描述，所以不要填纯文本模型。"
+            />
+          </div>
+
+          <div className="border-t border-border/40 pt-4">
             <p className="mb-3 text-xs text-faint">生成参数：控制模型输出长度、随机性与请求超时</p>
             <div className="grid gap-4 sm:grid-cols-3">
               <Input

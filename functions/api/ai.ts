@@ -67,6 +67,7 @@ const patchSchema = z
     monidApiKey: z.string().max(400),
     clearMonidApiKey: z.boolean(),
     model: z.string().trim().max(120),
+    visionModel: z.string().trim().max(160),
     temperature: z.number().min(0).max(2),
     maxTokens: z.number().int().min(64).max(32000),
     timeoutMs: z.number().int().min(10_000).max(900_000),

@@ -482,6 +482,51 @@ describe('请求超时', () => {
   });
 });
 
+describe('aiChatComplete 的读图模型覆盖', () => {
+  it('modelOverride 优先于主模型，并原样带上图片分片', async () => {
+    const originalFetch = globalThis.fetch;
+    let sentBody: Record<string, unknown> = {};
+    globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '一位长发女性坐在木阶上' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const env = fakeEnv(
+        {
+          provider: 'custom',
+          baseUrl: 'https://ai.example.com/v1',
+          apiKey: 'k',
+          model: 'deepseek-v4.1-flash',
+        },
+        null,
+      );
+      await aiChatComplete(
+        env,
+        [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: '请描述这张封面图' },
+              { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+            ],
+          },
+        ],
+        undefined,
+        undefined,
+        'qwen-vl-max',
+      );
+      expect(sentBody.model).toBe('qwen-vl-max');
+      expect(JSON.stringify(sentBody.messages)).toContain('data:image/png;base64');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
 describe('readAiSettings 的 timeoutMs', () => {
   it('默认 5 分钟,老设置里没有该字段时也回落到 5 分钟', async () => {
     expect(AI_DEFAULTS.timeoutMs).toBe(300_000);
