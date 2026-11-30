@@ -254,6 +254,11 @@ export interface AutomationWorkflowNode {
   id: string;
   type: AutomationWorkflowNodeType;
   enabled: boolean;
+  /**
+   * 变量前缀，下游用 `{{key.变量}}` 引用本节点的输出。
+   * 归一化时按类型生成（fetch / fetch2 …）并保证唯一。
+   */
+  key?: string;
   /** 自定义名称，留空用类型默认名。 */
   label?: string;
   /** fetch：固定链接；留空则自动从写作要求里提取。 */

@@ -39,6 +39,56 @@ export interface WorkflowNodeMeta {
   icon: 'link' | 'search' | 'list' | 'pencil' | 'image' | 'check' | 'upload' | 'message';
 }
 
+/** 一个节点对外暴露的变量（下游用 `{{节点前缀.变量名}}` 引用）。 */
+export interface WorkflowOutputMeta {
+  name: string;
+  label: string;
+}
+
+/**
+ * 各类型节点执行完会写出的变量。
+ *
+ * 只列真正产出的字段：下游引用不存在的字段会在保存时直接报错，避免拼错后
+ * 静默拿到空字符串。新增输出时记得同步 `functions/lib/workflow.ts` 的 setNodeVars。
+ */
+export const WORKFLOW_NODE_OUTPUTS: Record<AutomationWorkflowNodeType, WorkflowOutputMeta[]> = {
+  fetch: [
+    { name: 'text', label: '页面正文（拼接）' },
+    { name: 'urls', label: '实际读取的链接' },
+    { name: 'count', label: '成功页面数' },
+  ],
+  search: [
+    { name: 'text', label: '搜索结果摘要' },
+    { name: 'urls', label: '结果链接' },
+    { name: 'count', label: '结果条数' },
+  ],
+  outline: [{ name: 'text', label: '大纲 Markdown' }],
+  article: [
+    { name: 'title', label: '文章标题' },
+    { name: 'content', label: '正文 Markdown' },
+    { name: 'excerpt', label: '自动摘要' },
+  ],
+  image: [
+    { name: 'urls', label: '图片地址（换行分隔）' },
+    { name: 'first', label: '第一张图片地址' },
+    { name: 'count', label: '图片张数' },
+  ],
+  cover: [
+    { name: 'url', label: '封面地址' },
+    { name: 'description', label: '封面画面描述' },
+  ],
+  review: [
+    { name: 'content', label: '清理后的正文' },
+    { name: 'words', label: '正文字数' },
+  ],
+  publish: [
+    { name: 'url', label: '文章链接' },
+    { name: 'slug', label: '文章 slug' },
+    { name: 'id', label: '文章 ID' },
+  ],
+  wechat: [{ name: 'detail', label: '推送结果' }],
+};
+
 export const WORKFLOW_NODE_META: Record<AutomationWorkflowNodeType, WorkflowNodeMeta> = {
   fetch: {
     label: '读取链接',
@@ -115,6 +165,229 @@ export function extractUrls(text: string): string[] {
     urls.push(url);
   }
   return urls;
+}
+
+/* --------------------------------------------------------------- 变量系统 */
+
+/** `{{article.title}}` 这种引用；只认「节点前缀.字段」两段。 */
+const VARIABLE_REF_RE = /\{\{\s*([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)\s*\}\}/gi;
+const NODE_KEY_RE = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** 把任意输入洗成合法的变量前缀；不合法时退回节点类型名。 */
+export function sanitizeNodeKey(value: unknown, fallback: string): string {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const cleaned = raw.replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+  if (!cleaned || !NODE_KEY_RE.test(cleaned)) return fallback;
+  return cleaned;
+}
+
+function uniqueNodeKey(base: string, used: Set<string>): string {
+  if (!used.has(base)) return base;
+  let seq = 2;
+  while (used.has(`${base}${seq}`)) seq += 1;
+  return `${base}${seq}`;
+}
+
+/** 节点在变量引用里的前缀：显式 key 优先，否则退回类型名。 */
+export function nodeVariableKey(node: AutomationWorkflowNode): string {
+  return sanitizeNodeKey(node.key, node.type);
+}
+
+/** 为新节点挑一个当前工作流里未被占用的变量前缀，如 `image2`。 */
+export function nextNodeKey(
+  nodes: AutomationWorkflowNode[],
+  type: AutomationWorkflowNodeType,
+): string {
+  const used = new Set(nodes.map(nodeVariableKey));
+  return uniqueNodeKey(type, used);
+}
+
+/** 给所有缺少 key 的节点补上前缀，并解决重复（fetch / fetch2 …）。 */
+export function withNodeKeys(nodes: AutomationWorkflowNode[]): AutomationWorkflowNode[] {
+  const used = new Set<string>();
+  return nodes.map((node) => {
+    const key = uniqueNodeKey(sanitizeNodeKey(node.key, node.type), used);
+    used.add(key);
+    return { ...node, key };
+  });
+}
+
+/** 依次取出文本里出现的变量引用（小写、去重）。 */
+export function extractVariableRefs(text: string): string[] {
+  const refs = new Set<string>();
+  for (const match of text.matchAll(VARIABLE_REF_RE)) {
+    const ref = match[1];
+    if (ref) refs.add(ref.toLowerCase());
+  }
+  return [...refs];
+}
+
+export interface InterpolateResult {
+  text: string;
+  /** 找不到的引用；调用方负责提示，而不是让整次执行失败。 */
+  missing: string[];
+}
+
+/** 用 `节点前缀.字段` → 值 的映射替换 `{{…}}`；未知引用替换为空串。 */
+export function interpolateVariables(
+  text: string,
+  vars: Record<string, string>,
+): InterpolateResult {
+  if (!text.includes('{{')) return { text, missing: [] };
+  const missing = new Set<string>();
+  const out = text.replace(VARIABLE_REF_RE, (_match, rawRef: string) => {
+    const ref = rawRef.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(vars, ref)) return vars[ref] ?? '';
+    missing.add(ref);
+    return '';
+  });
+  return { text: out, missing: [...missing] };
+}
+
+/**
+ * 某个可写变量的字段集合：只有这些字段会做 `{{}}` 替换。
+ *
+ * 数字字段（字数、张数）刻意不支持变量，避免把字符串塞进 number 配置后
+ * 产生难以发现的类型问题。
+ */
+function mapNodeTextFields(
+  node: AutomationWorkflowNode,
+  fn: (text: string) => string,
+): AutomationWorkflowNode {
+  switch (node.type) {
+    case 'fetch':
+      return { ...node, urls: (node.urls ?? []).map(fn) };
+    case 'search':
+      return { ...node, query: fn(node.query ?? '') };
+    case 'outline':
+    case 'article':
+      return { ...node, instruction: fn(node.instruction ?? '') };
+    case 'image':
+      return { ...node, prompt: fn(node.prompt ?? '') };
+    case 'cover':
+      return {
+        ...node,
+        coverPrompt: fn(node.coverPrompt ?? ''),
+        coverUrl: node.coverUrl ? fn(node.coverUrl) : node.coverUrl,
+      };
+    default:
+      return node;
+  }
+}
+
+function nodeTemplateTexts(node: AutomationWorkflowNode): string[] {
+  switch (node.type) {
+    case 'fetch':
+      return node.urls ?? [];
+    case 'search':
+      return node.query ? [node.query] : [];
+    case 'outline':
+    case 'article':
+      return node.instruction ? [node.instruction] : [];
+    case 'image':
+      return node.prompt ? [node.prompt] : [];
+    case 'cover':
+      return [node.coverPrompt ?? '', node.coverUrl ?? ''].filter(Boolean);
+    default:
+      return [];
+  }
+}
+
+/** 下游可引用的变量清单；`beforeIndex` 之前（不含）已出现的节点。 */
+export interface WorkflowVariableRef {
+  /** 完整引用，如 `article.title`。 */
+  ref: string;
+  /** 节点变量前缀。 */
+  key: string;
+  /** 节点展示名（禁用时带说明）。 */
+  nodeLabel: string;
+  name: string;
+  label: string;
+}
+
+export function workflowVariableRefs(
+  nodes: AutomationWorkflowNode[],
+  beforeIndex: number,
+): WorkflowVariableRef[] {
+  const refs: WorkflowVariableRef[] = [];
+  const limit = Math.max(0, Math.min(beforeIndex, nodes.length));
+  for (let index = 0; index < limit; index++) {
+    const node = nodes[index];
+    if (!node) continue;
+    const key = nodeVariableKey(node);
+    const nodeLabel = `${workflowNodeLabel(node)}${node.enabled ? '' : '（已禁用）'}`;
+    for (const output of WORKFLOW_NODE_OUTPUTS[node.type]) {
+      refs.push({
+        ref: `${key}.${output.name}`,
+        key,
+        nodeLabel,
+        name: output.name,
+        label: output.label,
+      });
+    }
+  }
+  return refs;
+}
+
+/**
+ * 保存前校验变量引用：只能引用前面已经出现的节点的**已声明输出**。
+ *
+ * 这里不检查节点是否启用：启用/禁用是可随时切换的开关，不该因为临时关掉一个
+ * 节点就拒绝保存。运行到该节点时若确实没有产出，会替换为空串并在步骤详情里
+ * 提示「未找到变量」。
+ */
+export function validateWorkflowVariables(nodes: AutomationWorkflowNode[]): string | null {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    if (!node) continue;
+    const allowed = new Set(workflowVariableRefs(nodes, index).map((item) => item.ref));
+    for (const text of nodeTemplateTexts(node)) {
+      for (const ref of extractVariableRefs(text)) {
+        if (allowed.has(ref)) continue;
+        const where = `「${workflowNodeLabel(node)}」`;
+        // 引用的是后面节点的字段时，给出更具体的提示。
+        const later = nodes
+          .slice(index + 1)
+          .find((item) => item && nodeVariableKey(item) === ref.split('.')[0]);
+        return later
+          ? `${where}引用了后面节点才会产出的变量 {{${ref}}}，请把变量所在的节点移到它前面`
+          : `${where}引用了不存在或未声明的变量 {{${ref}}}`;
+      }
+    }
+  }
+  return null;
+}
+
+/** 把文本里对某个前缀的引用整体改写（节点重命名时用）。 */
+function rewriteVariablePrefix(text: string, from: string, to: string): string {
+  if (!text.includes('{{')) return text;
+  const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`\\{\\{\\s*${escaped}\\.`, 'gi'), `{{${to}.`);
+}
+
+/**
+ * 重命名节点变量前缀，并同步改写所有节点里对旧前缀的引用。
+ *
+ * 用 key 做引用比用节点 id 可读得多，代价是重命名会让下游引用失效；因此这里
+ * 一次性改完，避免用户还要手动搜索替换。
+ */
+export function renameWorkflowNodeKey(
+  nodes: AutomationWorkflowNode[],
+  id: string,
+  rawKey: string,
+): AutomationWorkflowNode[] {
+  const target = nodes.find((node) => node.id === id);
+  if (!target) return nodes;
+  const oldKey = nodeVariableKey(target);
+  const used = new Set(
+    nodes.filter((node) => node.id !== id).map((node) => nodeVariableKey(node)),
+  );
+  const nextKey = uniqueNodeKey(sanitizeNodeKey(rawKey, target.type), used);
+  if (nextKey === oldKey && target.key === nextKey) return nodes;
+  return nodes.map((node) => {
+    const renamed = node.id === id ? { ...node, key: nextKey } : node;
+    return mapNodeTextFields(renamed, (text) => rewriteVariablePrefix(text, oldKey, nextKey));
+  });
 }
 
 let nodeSeq = 0;
@@ -208,7 +481,7 @@ export function defaultWorkflow(seed: WorkflowSeed): AutomationWorkflowNode[] {
       createWorkflowNode('wechat', { wechatArticleType: seed.wechatArticleType ?? 'news' }),
     );
   }
-  return nodes;
+  return withNodeKeys(nodes);
 }
 
 /**
@@ -248,6 +521,8 @@ export function normalizeWorkflow(input: unknown): AutomationWorkflowNode[] {
 
     const label = cleanString(source.label, 40);
     if (label) node.label = label;
+    const key = cleanString(source.key, 32).toLowerCase();
+    if (key) node.key = key;
 
     switch (nodeType) {
       case 'fetch': {
@@ -295,7 +570,7 @@ export function normalizeWorkflow(input: unknown): AutomationWorkflowNode[] {
     }
     nodes.push(node);
   }
-  return nodes;
+  return withNodeKeys(nodes);
 }
 
 /** 节点在界面上的名称：自定义名优先，否则用类型默认名。 */
@@ -349,5 +624,5 @@ export function validateWorkflow(nodes: AutomationWorkflowNode[]): string | null
   const enabled = nodes.filter((node) => node.enabled);
   if (!enabled.some((node) => node.type === 'article')) return '工作流缺少启用的「正文」节点';
   if (!enabled.some((node) => node.type === 'publish')) return '工作流缺少启用的「发布」节点';
-  return null;
+  return validateWorkflowVariables(nodes);
 }

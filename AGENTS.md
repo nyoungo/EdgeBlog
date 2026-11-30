@@ -207,6 +207,25 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 > 改节点顺序就要想清楚数据依赖:`大纲` 必须在 `正文` 前,`配图` 在 `正文` 后
 >(它取正文里的代码块当提示词),`发布` 在所有内容节点后,`公众号推送` 在 `发布` 后。
 
+### 工作流变量:节点输出写进扁平变量表,下游用 `{{前缀.字段}}` 引用
+
+节点之间不靠 id 串联,而是执行完把结果写进 `ctx.vars`(键形如 `article.title`),
+下游文本字段在**执行前**做一次 `interpolateVariables()` 替换:
+
+- 节点前缀存在 `AutomationWorkflowNode.key`,`normalizeWorkflow()` 会补齐并去重
+  (`fetch` / `fetch2` …),所以旧数据没有 key 也能直接用;
+- 可写变量的字段只有 `fetch.urls`、`search.query`、`outline/article.instruction`、
+  `image.prompt`、`cover.coverPrompt/coverUrl`;数字字段刻意不支持,避免把字符串
+  塞进 number 配置;
+- 每个类型能产出哪些变量由 `WORKFLOW_NODE_OUTPUTS` 声明。新增输出时必须同步引擎里的
+  `setNodeVars`,否则保存时的 `validateWorkflowVariables()` 会放过一个永远为空的引用;
+- 保存前只允许引用**前面**节点声明过的输出;运行时若该节点被禁用或没产出,引用替换为
+  空串,并把 `{{前缀.字段}}` 写进步骤详情(「未找到变量」),不中断执行;
+- 重命名前缀走 `renameWorkflowNodeKey()`:它同时改写所有节点里对旧前缀的引用。不要在
+  编辑器里直接 `patch({ key })`,否则下游引用会悄悄失效;
+- 正文被配图 / 质检改写后要调 `syncArticleVars()`,否则 `{{article.content}}` 会停在
+  加图之前的版本。
+
 ### 「看图写文」:视觉输入走 content parts,且封面必须先于正文解析
 
 `ChatMessage.content` 原来只接受字符串,视觉模型需要 OpenAI 风格的分片:

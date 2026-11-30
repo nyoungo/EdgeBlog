@@ -14,6 +14,8 @@ import type {
 import {
   defaultWorkflow,
   extractUrls,
+  interpolateVariables,
+  nodeVariableKey,
   normalizeWorkflow,
   requiresImageGeneration,
   validateWorkflow,
@@ -66,6 +68,12 @@ interface WorkflowContext {
   postId: number | null;
   postSlug: string | null;
   notes: string[];
+  /** 扁平的变量表：`article.title` → 值，供下游节点做 `{{}}` 插值。 */
+  vars: Record<string, string>;
+  /** 当前节点里没找到的变量引用；每次执行节点前清空。 */
+  missingVars: string[];
+  /** 产出正文的节点前缀，正文被配图/质检改写后同步它的 content 变量。 */
+  articleKey: string | null;
 }
 
 export interface WorkflowResult {
@@ -89,11 +97,66 @@ function emptyContext(): WorkflowContext {
     postId: null,
     postSlug: null,
     notes: [],
+    vars: {},
+    missingVars: [],
+    articleKey: null,
   };
 }
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : '未知错误';
+}
+
+/**
+ * 用前面节点产出的变量替换文本里的 `{{节点前缀.字段}}`。
+ *
+ * 未知引用替换成空串并记进 `missingVars`，由外层写进步骤详情：变量写错不该
+ * 让整次执行失败，但也不能静默消失。
+ */
+function fillTemplate(ctx: WorkflowContext, text: string): string {
+  if (!text || !text.includes('{{')) return text;
+  const { text: out, missing } = interpolateVariables(text, ctx.vars);
+  for (const ref of missing) ctx.missingVars.push(ref);
+  return out;
+}
+
+/** 把本节点的输出登记为变量；值统一转字符串，null 视为空串。 */
+function setNodeVars(
+  ctx: WorkflowContext,
+  node: AutomationWorkflowNode,
+  values: Record<string, string | number | null | undefined>,
+): void {
+  const prefix = nodeVariableKey(node);
+  for (const [name, value] of Object.entries(values)) {
+    ctx.vars[`${prefix}.${name}`.toLowerCase()] = value == null ? '' : String(value);
+  }
+}
+
+/** 正文被配图或质检改动后，同步 `正文节点.content`，避免下游拿到旧内容。 */
+function syncArticleVars(ctx: WorkflowContext): void {
+  if (!ctx.articleKey) return;
+  ctx.vars[`${ctx.articleKey}.content`.toLowerCase()] = ctx.contentMd;
+  ctx.vars[`${ctx.articleKey}.excerpt`.toLowerCase()] = deriveExcerpt(ctx.contentMd);
+}
+
+/** 只把 instruction 插值后的副本交给提示词构造，不改原节点。 */
+function templatedInstruction(
+  ctx: WorkflowContext,
+  node: AutomationWorkflowNode,
+): AutomationWorkflowNode {
+  const instruction = node.instruction ?? '';
+  if (!instruction.includes('{{')) return node;
+  return { ...node, instruction: fillTemplate(ctx, instruction) };
+}
+
+/** 封面节点里可写变量的两个字段：提示词与指定图片地址。 */
+function mapCoverTemplates(
+  ctx: WorkflowContext,
+  node: AutomationWorkflowNode,
+): AutomationWorkflowNode {
+  const coverPrompt = fillTemplate(ctx, node.coverPrompt ?? '');
+  const coverUrl = node.coverUrl ? fillTemplate(ctx, node.coverUrl) : node.coverUrl;
+  return { ...node, coverPrompt, coverUrl };
 }
 
 /**
@@ -186,6 +249,13 @@ export function buildArticleUserPrompt(
 function fallbackIllustrationPrompt(task: AutomationTask, title: string): string {
   const topic = deriveExcerpt(task.prompt.replace(/\s+/g, ' '), 80) || task.name;
   return `为文章《${title}》生成一张写实风格的横版插图，画面主题：${topic}`.slice(0, 500);
+}
+
+/** 发布节点的 `url` 变量：配了 SITE_URL 给绝对地址，否则给站内路径。 */
+function publicPostUrl(env: Env, slug: string | null): string {
+  if (!slug) return '';
+  const site = (env.SITE_URL ?? '').trim().replace(/\/+$/, '');
+  return site ? `${site}/posts/${slug}` : `/posts/${slug}`;
 }
 
 /* --------------------------------------------------------- 封面辅助 */
@@ -323,20 +393,43 @@ async function runNode(
   switch (node.type) {
     case 'fetch': {
       // 固定链接优先；留空时自动提取写作要求里的链接，改 prompt 不用改节点。
-      const urls = node.urls?.length ? node.urls : extractUrls(task.prompt);
-      if (urls.length === 0) return { detail: '写作要求里没有链接，已跳过' };
+      // 一个字段里可能写多个链接，也可能引用 `{{search.urls}}` 这种多行变量，
+      // 所以展开后按空白切开再逐个校验。
+      const urls: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of node.urls?.length ? node.urls : extractUrls(task.prompt)) {
+        for (const piece of fillTemplate(ctx, raw).split(/\s+/)) {
+          const url = piece.trim();
+          if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+          seen.add(url);
+          urls.push(url);
+        }
+      }
+      if (urls.length === 0) {
+        setNodeVars(ctx, node, { text: '', urls: '', count: 0 });
+        return { detail: '写作要求里没有链接，已跳过' };
+      }
       const maxChars = node.maxChars ?? 3000;
       const failures: string[] = [];
+      const local: ResearchItem[] = [];
       let ok = 0;
       for (const url of urls.slice(0, 10)) {
         try {
           const page = await fetchReadablePage(url, maxChars);
-          ctx.research.push({ title: page.title, url: page.url, text: page.text });
+          local.push({ title: page.title, url: page.url, text: page.text });
           ok += 1;
         } catch (err) {
           failures.push(`${url}：${errorMessage(err)}`);
         }
       }
+      ctx.research.push(...local);
+      setNodeVars(ctx, node, {
+        count: ok,
+        urls: local.map((item) => item.url ?? '').filter(Boolean).join('\n'),
+        text: local
+          .map((item) => `【${item.title}】${item.url ? `\n${item.url}` : ''}\n${item.text}`)
+          .join('\n\n'),
+      });
       if (ok === 0) {
         throw AppError.upstream(`读取链接失败：${failures.join('；')}`);
       }
@@ -345,16 +438,28 @@ async function runNode(
     }
 
     case 'search': {
-      const query =
+      const rawQuery =
         node.query?.trim() || deriveExcerpt(task.prompt.replace(/\s+/g, ' '), 60) || task.name;
+      const query = fillTemplate(ctx, rawQuery);
       const { results, source } = await searchWeb(env, query, node.limit ?? 5);
       for (const item of results) {
         ctx.research.push({ title: item.title, url: item.url, text: item.snippet });
       }
+      setNodeVars(ctx, node, {
+        count: results.length,
+        urls: results.map((item) => item.url ?? '').filter(Boolean).join('\n'),
+        text: results
+          .map(
+            (item, index) =>
+              `${index + 1}. ${item.title}${item.url ? `\n${item.url}` : ''}\n${item.snippet}`,
+          )
+          .join('\n\n'),
+      });
       return { detail: `搜索「${query}」得到 ${results.length} 条结果（${source}）` };
     }
 
     case 'outline': {
+      const effective = templatedInstruction(ctx, node);
       const messages: ChatMessage[] = [
         {
           role: 'system',
@@ -365,7 +470,7 @@ async function runNode(
           role: 'user',
           content: [
             `写作要求：\n${task.prompt.trim()}`,
-            node.instruction?.trim() ? `额外要求：\n${node.instruction.trim()}` : '',
+            effective.instruction?.trim() ? `额外要求：\n${effective.instruction.trim()}` : '',
             researchBlock(ctx.research),
           ]
             .filter(Boolean)
@@ -376,15 +481,17 @@ async function runNode(
       const outline = completion.text.trim();
       if (!outline) throw AppError.upstream('大纲节点未返回内容');
       ctx.outline = outline.slice(0, 4000);
+      setNodeVars(ctx, node, { text: ctx.outline });
       return { detail: `生成大纲 ${ctx.outline.length} 字` };
     }
 
     case 'article': {
+      const effective = templatedInstruction(ctx, node);
       const raw = await aiChatStream(
         env,
         [
           { role: 'system', content: articleSystemPrompt(style) },
-          { role: 'user', content: buildArticleUserPrompt(task, node, ctx) },
+          { role: 'user', content: buildArticleUserPrompt(task, effective, ctx) },
         ],
         { timeoutMs: budgetFor(deadline, 360_000) },
       );
@@ -396,13 +503,19 @@ async function runNode(
       ctx.title = article.title;
       // 正文可能自带失败说明；先清掉，再补齐此前已生成的配图。
       ctx.contentMd = ensureGeneratedImages(stripImageFailureNotes(article.contentMd), ctx.images);
+      ctx.articleKey = nodeVariableKey(node);
+      setNodeVars(ctx, node, {
+        title: article.title,
+        content: ctx.contentMd,
+        excerpt: deriveExcerpt(ctx.contentMd),
+      });
       return { detail: `《${article.title}》${countWords(ctx.contentMd)} 字` };
     }
 
     case 'image': {
       const count = Math.min(6, Math.max(1, node.count ?? 1));
       const basePrompt =
-        node.prompt?.trim() ||
+        fillTemplate(ctx, node.prompt ?? '').trim() ||
         extractImagePrompt(ctx.contentMd) ||
         fallbackIllustrationPrompt(task, ctx.title || deriveExcerpt(task.prompt, 40) || task.name);
       const built: string[] = [];
@@ -420,54 +533,72 @@ async function runNode(
         built.push(image.url);
       }
       ctx.contentMd = ensureGeneratedImages(ctx.contentMd, built);
+      syncArticleVars(ctx);
+      setNodeVars(ctx, node, {
+        urls: built.join('\n'),
+        first: built[0] ?? '',
+        count: built.length,
+      });
       return { detail: `生成并插入 ${built.length} 张配图` };
     }
 
     case 'cover': {
-      const mode = node.coverMode ?? task.cover_mode ?? 'ai';
-      if (mode === 'none') return { detail: '按配置不设封面' };
+      const effective = mapCoverTemplates(ctx, node);
+      const mode = effective.coverMode ?? task.cover_mode ?? 'ai';
+      if (mode === 'none') {
+        setNodeVars(ctx, node, { url: '', description: '' });
+        return { detail: '按配置不设封面' };
+      }
 
       if (mode === 'fallback') {
-        const url = await resolveFallbackCover(env, node.coverUrl ?? task.cover_url ?? null);
+        const url = await resolveFallbackCover(env, effective.coverUrl ?? task.cover_url ?? null);
         if (!url) {
           ctx.notes.push('未配置可用的封面图');
+          setNodeVars(ctx, node, { url: '', description: '' });
           return { detail: '未配置封面图，已跳过' };
         }
         ctx.coverUrl = url;
-        const describe = node.coverDescribe ?? task.cover_describe === 1;
+        const describe = effective.coverDescribe ?? task.cover_describe === 1;
         if (describe && !ctx.coverDescription) {
           try {
             ctx.coverDescription = await describeCoverImage(env, url, task.prompt);
+            setNodeVars(ctx, node, { url, description: ctx.coverDescription });
             return { detail: '使用指定封面，并解析出画面描述' };
           } catch (err) {
             console.error('[automation] 封面图描述失败', err);
             ctx.notes.push(`封面图描述失败：${errorMessage(err)}`);
+            setNodeVars(ctx, node, { url, description: '' });
             return { detail: '使用指定封面（画面描述失败）' };
           }
         }
+        setNodeVars(ctx, node, { url, description: ctx.coverDescription });
         return { detail: '使用指定封面' };
       }
 
       const title = ctx.title || deriveExcerpt(task.prompt, 40) || task.name;
       if (mode === 'agent') {
-        const hint = (node.coverPrompt ?? task.cover_prompt ?? '').trim();
+        const hint = (effective.coverPrompt ?? task.cover_prompt ?? '').trim();
         ctx.coverUrl = await generateAgentCover(env, task, title, hint);
         if (!ctx.coverUrl) {
           ctx.notes.push('AI 联网找封面失败，文章未带封面');
+          setNodeVars(ctx, node, { url: '', description: '' });
           return { detail: '联网找图失败，已跳过' };
         }
+        setNodeVars(ctx, node, { url: ctx.coverUrl, description: '' });
         return { detail: '已联网找图并入库' };
       }
 
       // ai：优先用配置的生图 API，失败回退内置 flux（封面可选，不影响正文）。
-      const promptSource = node.coverPrompt?.trim()
-        ? ({ ...task, cover_prompt: node.coverPrompt } as AutomationTask)
+      const promptSource = effective.coverPrompt?.trim()
+        ? ({ ...task, cover_prompt: effective.coverPrompt } as AutomationTask)
         : task;
       ctx.coverUrl = await generateCoverImage(env, buildCoverPrompt(promptSource, title));
       if (!ctx.coverUrl) {
         ctx.notes.push('封面生成失败，文章未带封面');
+        setNodeVars(ctx, node, { url: '', description: '' });
         return { detail: '封面生成失败，已跳过' };
       }
+      setNodeVars(ctx, node, { url: ctx.coverUrl, description: '' });
       return { detail: '已生成封面' };
     }
 
@@ -488,11 +619,20 @@ async function runNode(
         throw AppError.upstream('质检未通过：任务要求配图，但正文里没有图片');
       }
       ctx.contentMd = ensureGeneratedImages(cleaned, ctx.images);
+      syncArticleVars(ctx);
+      setNodeVars(ctx, node, { content: ctx.contentMd, words });
       return { detail: `正文 ${words} 字${ctx.images.length > 0 ? `，配图 ${ctx.images.length} 张` : ''}` };
     }
 
     case 'publish': {
-      if (ctx.postId != null) return { detail: '已有文章，跳过重复落库' };
+      if (ctx.postId != null) {
+        setNodeVars(ctx, node, {
+          id: ctx.postId,
+          slug: ctx.postSlug ?? '',
+          url: publicPostUrl(env, ctx.postSlug),
+        });
+        return { detail: '已有文章，跳过重复落库' };
+      }
       if (!ctx.contentMd.trim()) {
         throw AppError.upstream('发布失败：还没有正文，请把「正文」节点放在「发布」之前');
       }
@@ -509,6 +649,8 @@ async function runNode(
       });
       ctx.postId = id;
       ctx.postSlug = slug;
+      setNodeVars(ctx, node, { id, slug, url: publicPostUrl(env, slug) });
+      syncArticleVars(ctx);
       ctx.notes.push(`${mode === 'publish' ? '已发布' : '已生成草稿'}《${ctx.title}》`);
       return { detail: `${mode === 'publish' ? '已发布' : '已存草稿'}：${slug}` };
     }
@@ -521,6 +663,7 @@ async function runNode(
       const wechat = await readWechatSettings(env);
       if (!wechat.enabled || !wechatConfigured(wechat)) {
         ctx.notes.push('公众号未启用或未配置，已跳过同步');
+        setNodeVars(ctx, node, { detail: '公众号未启用或未配置，已跳过' });
         return { detail: '公众号未启用或未配置，已跳过' };
       }
       try {
@@ -532,14 +675,18 @@ async function runNode(
           articleType,
         });
         const kind = push.articleType === 'newspic' ? '图片消息' : '图文消息';
+        const detail = `已同步到公众号${kind}`;
         ctx.notes.push(
           `已同步到公众号${kind}${push.updated ? '（更新既有草稿）' : ''}${push.repaired ? '（图片已自动修复并重推）' : ''}`,
         );
-        return { detail: `已同步到公众号${kind}` };
+        setNodeVars(ctx, node, { detail });
+        return { detail };
       } catch (err) {
         console.error('[automation] 同步公众号草稿失败', err);
+        const detail = `推送失败：${errorMessage(err)}`;
         ctx.notes.push(`同步公众号失败：${errorMessage(err)}`);
-        return { detail: `推送失败：${errorMessage(err)}` };
+        setNodeVars(ctx, node, { detail });
+        return { detail };
       }
     }
 
@@ -600,8 +747,13 @@ export async function runAutomationWorkflow(
 
     const startedAt = nowSql();
     const t0 = Date.now();
+    ctx.missingVars = [];
     try {
       const { detail } = await runNode(env, task, node, ctx, deadline, ai.contentPrompt);
+      const missing = [...new Set(ctx.missingVars)];
+      const warning = missing.length
+        ? `；未找到变量：${missing.map((ref) => `{{${ref}}}`).join('、')}`
+        : '';
       steps.push({
         nodeId: node.id,
         type: node.type,
@@ -609,7 +761,7 @@ export async function runAutomationWorkflow(
         status: 'success',
         startedAt,
         durationMs: Date.now() - t0,
-        detail: detail.slice(0, 500),
+        detail: `${detail}${warning}`.slice(0, 500),
       });
     } catch (err) {
       const detail = errorMessage(err).slice(0, 500);

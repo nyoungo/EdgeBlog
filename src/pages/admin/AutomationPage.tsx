@@ -23,11 +23,18 @@ import {
   createWorkflowNode,
   defaultWorkflow,
   describeWorkflow,
+  nextNodeKey,
+  nodeVariableKey,
+  renameWorkflowNodeKey,
   requiresImageGeneration,
   validateWorkflow,
+  withNodeKeys,
   WORKFLOW_NODE_META,
+  WORKFLOW_NODE_OUTPUTS,
   WORKFLOW_NODE_TYPES,
   workflowNodeLabel,
+  workflowVariableRefs,
+  type WorkflowVariableRef,
 } from '@shared/workflow';
 import { Button } from '../../components/ui/Button';
 import { Input, Select, Textarea } from '../../components/ui/Field';
@@ -96,7 +103,7 @@ function toForm(task: AutomationTaskView): FormState {
     tags: task.tags.join(', '),
     workflow:
       task.workflow && task.workflow.length > 0
-        ? task.workflow
+        ? withNodeKeys(task.workflow)
         : defaultWorkflow({
             prompt: task.prompt,
             coverMode: task.cover_mode,
@@ -694,12 +701,29 @@ function WorkflowEditor({
   nodes: AutomationWorkflowNode[];
   onChange: (nodes: AutomationWorkflowNode[]) => void;
 }) {
+  const { success: toastSuccess, error: toastError } = useToast();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [addType, setAddType] = useState<AutomationWorkflowNodeType>('outline');
   const [pickerNode, setPickerNode] = useState<string | null>(null);
 
-  const patchNode = (id: string, patch: Partial<AutomationWorkflowNode>) =>
+  const patchNode = (id: string, patch: Partial<AutomationWorkflowNode>) => {
+    // 变量前缀单独处理：重命名要同步改写下游的 `{{旧前缀.字段}}` 引用。
+    if (patch.key !== undefined) {
+      onChange(renameWorkflowNodeKey(nodes, id, patch.key));
+      return;
+    }
     onChange(nodes.map((node) => (node.id === id ? { ...node, ...patch } : node)));
+  };
+
+  const copyVariable = async (ref: string) => {
+    const token = `{{${ref}}}`;
+    try {
+      await navigator.clipboard.writeText(token);
+      toastSuccess(`已复制 ${token}`);
+    } catch {
+      toastError(`复制失败，请手动输入 ${token}`);
+    }
+  };
 
   const moveNode = (index: number, delta: number) => {
     const target = index + delta;
@@ -714,7 +738,7 @@ function WorkflowEditor({
   const removeNode = (id: string) => onChange(nodes.filter((node) => node.id !== id));
 
   const addNode = () => {
-    const node = createWorkflowNode(addType);
+    const node = createWorkflowNode(addType, { key: nextNodeKey(nodes, addType) });
     let next = insertBeforeOutput(nodes, node);
     // 手动加配图节点时顺手勾上「必须有配图」，否则质检默认不会拦无图文章。
     if (node.type === 'image') {
@@ -732,7 +756,8 @@ function WorkflowEditor({
         <div>
           <span className="text-sm font-medium text-fg">工作流</span>
           <p className="mt-0.5 text-xs text-faint">
-            按从上到下的顺序执行；失败会停在出错节点，不会继续发布。
+            按从上到下的顺序执行；节点执行完会把结果写进变量表，下游用{' '}
+            <code className="font-mono">{'{{节点.变量}}'}</code> 引用。失败会停在出错节点，不会继续发布。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -775,12 +800,15 @@ function WorkflowEditor({
                     onClick={() => setExpanded(open ? null : node.id)}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <span className="flex items-center gap-1.5 text-sm font-medium text-fg">
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-fg">
                       <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-surface-2 text-[11px] text-muted">
                         {index + 1}
                       </span>
                       <Icon name={meta.icon} size={14} />
                       {workflowNodeLabel(node)}
+                      <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[10px] font-normal text-faint">
+                        {`{{${nodeVariableKey(node)}}}`}
+                      </code>
                       {!node.enabled && <Badge tone="neutral">已禁用</Badge>}
                     </span>
                     <span className="mt-0.5 block pl-6 text-xs text-faint">{meta.summary}</span>
@@ -826,6 +854,13 @@ function WorkflowEditor({
                 {open && (
                   <div className="grid gap-3 border-t border-border p-3 sm:grid-cols-2">
                     <p className="text-xs text-faint sm:col-span-2">{meta.hint}</p>
+                    <NodeVariables
+                      node={node}
+                      index={index}
+                      nodes={nodes}
+                      onKeyChange={(key) => patchNode(node.id, { key })}
+                      onCopy={copyVariable}
+                    />
                     <NodeFields
                       node={node}
                       patch={(patch) => patchNode(node.id, patch)}
@@ -846,6 +881,101 @@ function WorkflowEditor({
           if (pickerNode) patchNode(pickerNode, { coverUrl: item.url });
         }}
       />
+    </div>
+  );
+}
+
+function NodeVariables({
+  node,
+  index,
+  nodes,
+  onKeyChange,
+  onCopy,
+}: {
+  node: AutomationWorkflowNode;
+  index: number;
+  nodes: AutomationWorkflowNode[];
+  onKeyChange: (key: string) => void;
+  onCopy: (ref: string) => Promise<void>;
+}) {
+  const key = nodeVariableKey(node);
+  const own: WorkflowVariableRef[] = WORKFLOW_NODE_OUTPUTS[node.type].map((output) => ({
+    ref: `${key}.${output.name}`,
+    key,
+    nodeLabel: workflowNodeLabel(node),
+    name: output.name,
+    label: output.label,
+  }));
+  const available = workflowVariableRefs(nodes, index);
+
+  return (
+    <div className="grid gap-3 rounded-xl bg-surface-2/50 p-3 sm:col-span-2 sm:grid-cols-2">
+      <Input
+        label="变量前缀"
+        value={node.key ?? ''}
+        onChange={(e) => onKeyChange(e.target.value)}
+        placeholder={node.type}
+        maxLength={32}
+        hint="小写字母/数字/下划线；重命名会自动改写下游引用"
+      />
+      <div className="flex flex-col justify-end">
+        <VariableChips
+          title="本节点输出"
+          hint="执行完写进变量表，供后面的节点引用"
+          items={own}
+          onCopy={onCopy}
+        />
+      </div>
+      <div className="sm:col-span-2">
+        <VariableChips
+          title="可用变量（来自前面的节点）"
+          hint={
+            available.length === 0
+              ? '这是第一个节点，还没有可引用的变量'
+              : '点击复制，再粘贴到任意文本字段；禁用节点后它不会产出变量'
+          }
+          items={available}
+          onCopy={onCopy}
+        />
+      </div>
+    </div>
+  );
+}
+
+function VariableChips({
+  title,
+  hint,
+  items,
+  onCopy,
+}: {
+  title: string;
+  hint: string;
+  items: WorkflowVariableRef[];
+  onCopy: (ref: string) => Promise<void>;
+}) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-fg">{title}</p>
+      {items.length === 0 ? (
+        <p className="mt-1 text-xs text-faint">{hint}</p>
+      ) : (
+        <>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {items.map((item) => (
+              <button
+                key={item.ref}
+                type="button"
+                onClick={() => void onCopy(item.ref)}
+                title={`${item.nodeLabel} · ${item.label}`}
+                className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted transition-colors hover:border-brand/40 hover:text-brand"
+              >
+                {`{{${item.ref}}}`}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-faint">{hint}</p>
+        </>
+      )}
     </div>
   );
 }
@@ -876,6 +1006,7 @@ function NodeFields({
             }
             rows={3}
             placeholder="留空则自动提取「写作要求」里的链接"
+            hint="支持 {{节点.变量}}，例如 {{search.urls}} 把搜索结果里的链接作为待读取页面"
             wrapperClassName="sm:col-span-2"
           />
           <Input
@@ -899,6 +1030,7 @@ function NodeFields({
             onChange={(e) => patch({ query: e.target.value })}
             placeholder="留空则取写作要求前 60 字"
             maxLength={200}
+            hint="支持 {{节点.变量}}，例如 {{article.title}}"
             wrapperClassName="sm:col-span-2"
           />
           <Input
@@ -925,6 +1057,7 @@ function NodeFields({
               ? '例如：先列 3 个二级标题，每个标题下写 2–3 个要点'
               : '例如：面向新手，多举例子；篇幅 1500 字左右'
           }
+          hint="支持 {{节点.变量}}，例如按 {{outline.text}} 成文、引用 {{fetch.text}} 里的资料"
           wrapperClassName="sm:col-span-2"
         />
       );
@@ -938,6 +1071,7 @@ function NodeFields({
             onChange={(e) => patch({ prompt: e.target.value })}
             rows={3}
             placeholder="留空则取正文里最长的代码块，再用文章标题兜底"
+            hint="支持 {{节点.变量}}，例如 {{article.title}} 或 {{cover.description}}"
             wrapperClassName="sm:col-span-2"
           />
           <Input
@@ -974,6 +1108,7 @@ function NodeFields({
               onChange={(e) => patch({ coverPrompt: e.target.value })}
               placeholder="留空则用文章标题生成"
               maxLength={2000}
+              hint="支持 {{节点.变量}}，例如 {{article.title}}"
             />
           )}
           {node.coverMode === 'fallback' && (

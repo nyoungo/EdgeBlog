@@ -29,9 +29,12 @@ import {
 import {
   createWorkflowNode,
   defaultWorkflow,
+  interpolateVariables,
   normalizeWorkflow,
+  renameWorkflowNodeKey,
   validateWorkflow,
   workflowLegacyFields,
+  workflowVariableRefs,
 } from '../shared/workflow';
 import { isLocalCoverSource } from '../functions/lib/cover';
 
@@ -454,6 +457,62 @@ describe('normalizeWorkflow', () => {
   });
 });
 
+describe('工作流变量', () => {
+  it('为节点分配唯一前缀，重复类型自动编号', () => {
+    const nodes = normalizeWorkflow([
+      { type: 'fetch' },
+      { type: 'fetch' },
+      { type: 'article', key: 'Body' },
+    ]);
+    expect(nodes.map((node) => node.key)).toEqual(['fetch', 'fetch2', 'body']);
+  });
+
+  it('替换已知变量，未知变量置空并报告', () => {
+    const result = interpolateVariables('标题：{{article.title}} / 未知：{{nope.x}}', {
+      'article.title': '真实标题',
+    });
+    expect(result.text).toBe('标题：真实标题 / 未知：');
+    expect(result.missing).toEqual(['nope.x']);
+  });
+
+  it('只能引用前面节点声明过的输出', () => {
+    const forward = normalizeWorkflow([
+      { type: 'article', instruction: '参考 {{outline.text}}' },
+      { type: 'outline' },
+      { type: 'publish' },
+    ]);
+    expect(validateWorkflow(forward)).toContain('{{outline.text}}');
+
+    const typo = normalizeWorkflow([
+      { type: 'article', instruction: '参考 {{article.titel}}' },
+      { type: 'publish' },
+    ]);
+    expect(validateWorkflow(typo)).toContain('{{article.titel}}');
+  });
+
+  it('重命名前缀时同步改写下游引用', () => {
+    const nodes = normalizeWorkflow([
+      { type: 'article', key: 'article' },
+      { type: 'image', prompt: '{{article.title}} 配图' },
+      { type: 'publish' },
+    ]);
+    const renamed = renameWorkflowNodeKey(nodes, nodes[0]?.id ?? '', 'body');
+    expect(renamed[0]?.key).toBe('body');
+    expect(renamed[1]?.prompt).toBe('{{body.title}} 配图');
+  });
+
+  it('可用变量清单只包含前面的节点', () => {
+    const nodes = normalizeWorkflow([
+      { type: 'article', key: 'article' },
+      { type: 'image', key: 'image' },
+      { type: 'publish', key: 'publish' },
+    ]);
+    const refs = workflowVariableRefs(nodes, 1).map((item) => item.ref);
+    expect(refs).toContain('article.title');
+    expect(refs).not.toContain('image.urls');
+  });
+});
+
 describe('validateWorkflow', () => {
   it('要求至少一个启用的正文节点与发布节点', () => {
     expect(validateWorkflow([])).toContain('至少');
@@ -599,5 +658,44 @@ describe('工作流引擎', () => {
     await expect(
       runAutomationWorkflow(env, stubTask(), [createWorkflowNode('article')]),
     ).rejects.toThrow(/发布/);
+  });
+
+  it('后续节点可以引用前面节点产出的变量', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const { env } = stubEnv((_model, inputs) => {
+      calls.push(inputs);
+      return articleSseStream([
+        calls.length === 1 ? '# 第一篇\n\n第一版正文' : '# 第二篇\n\n第二版正文',
+      ]);
+    });
+
+    const result = await runAutomationWorkflow(env, stubTask(), [
+      { ...createWorkflowNode('article'), key: 'first' },
+      {
+        ...createWorkflowNode('article', { instruction: '参考《{{first.title}}》的选题' }),
+        key: 'second',
+      },
+      createWorkflowNode('publish'),
+    ]);
+
+    expect(result.status).toBe('success');
+    expect(calls).toHaveLength(2);
+    expect(JSON.stringify(calls[1]?.messages ?? [])).toContain('参考《第一篇》的选题');
+  });
+
+  it('引用的节点被禁用时替换为空、记进步骤详情，但不中断执行', async () => {
+    const { env } = stubEnv(() => articleSseStream(['# 标题\n\n真实正文']));
+    const result = await runAutomationWorkflow(env, stubTask(), [
+      { ...createWorkflowNode('outline'), key: 'outline', enabled: false },
+      {
+        ...createWorkflowNode('article', { instruction: '按 {{outline.text}} 写' }),
+        key: 'article',
+      },
+      createWorkflowNode('publish'),
+    ]);
+
+    expect(result.status).toBe('success');
+    expect(result.steps[1]?.detail).toContain('未找到变量');
+    expect(result.steps[1]?.detail).toContain('{{outline.text}}');
   });
 });
