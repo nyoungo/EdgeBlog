@@ -201,7 +201,7 @@ interface FetchedPage {
 }
 
 /** 抓取公开网页并把 HTML 转成纯文本（SSRF 防护与媒体下载共用一套规则）。 */
-async function fetchReadablePage(rawUrl: string, maxChars: number): Promise<FetchedPage> {
+export async function fetchReadablePage(rawUrl: string, maxChars: number): Promise<FetchedPage> {
   const url = assertRemoteUrl(rawUrl, '网页地址');
   const timeoutMessage = '读取网页超时，请稍后重试';
 
@@ -434,6 +434,45 @@ async function searchViaMonid(apiKey: string, query: string, limit: number): Pro
   if (results.length === 0) throw new Error('没有返回结果');
   if (!resultsLookRelevant(query, results)) throw new Error('结果与关键词无关');
   return results;
+}
+
+export interface WebSearchOutcome {
+  /** 实际生效的通道，用于给用户/模型说明来源。 */
+  source: string;
+  results: SearchResult[];
+}
+
+/**
+ * 联网搜索（Monid 优先，Cloudflare Web Search 兜底）。
+ *
+ * 工具循环与工作流的「联网搜索」节点共用这一处，避免两套通道行为不一致。
+ */
+export async function searchWeb(
+  env: Env,
+  query: string,
+  limit: number = DEFAULT_SEARCH_LIMIT,
+): Promise<WebSearchOutcome> {
+  const failures: string[] = [];
+
+  const monidKey = await resolveMonidApiKey(env);
+  if (monidKey) {
+    try {
+      return { source: 'monid', results: await searchViaMonid(monidKey, query, limit) };
+    } catch (err) {
+      failures.push(`Monid 搜索失败（${searchErrorMessage(err, '未知错误')}）`);
+    }
+  } else {
+    failures.push('未配置 Monid 搜索 Key（后台 AI 设置 → 联网搜索）');
+  }
+
+  try {
+    const results = await searchViaCloudflare(env, query, limit);
+    return { source: resolveSearchProvider(env), results };
+  } catch (err) {
+    failures.push(`Web Search API 失败（${searchErrorMessage(err, '未知错误')}）`);
+  }
+
+  throw AppError.upstream(`联网搜索失败：${failures.join('；')}`);
 }
 
 async function deleteCommentTree(env: Env, id: number): Promise<void> {
@@ -1149,10 +1188,19 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
     },
     generateImageSchema,
     async ({ env }, args) => {
-      const image = await generateImageToMedia(env, args.prompt, {
-        size: args.size,
-        filename: args.filename,
-      });
+      let image: Awaited<ReturnType<typeof generateImageToMedia>>;
+      try {
+        image = await generateImageToMedia(env, args.prompt, {
+          size: args.size,
+          filename: args.filename,
+          // 定时任务里一次生图失败就会让整篇文章缺图，短暂抖动要自己扛过去。
+          retries: 2,
+        });
+      } catch (err) {
+        // 失败原因只回给模型一句话，线上排障要看完整错误（接口地址/HTTP 状态/体积）。
+        console.error('[ai-agent] generate_image 失败', err);
+        throw err;
+      }
       const dims = image.width && image.height ? `${image.width}×${image.height}` : '尺寸未知';
       return {
         summary: `已生成图片（${image.model}，${dims}，${formatBytes(image.size)}）`,
@@ -1611,35 +1659,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
         throw AppError.badRequest('搜索关键词太短,请把完整的关键词放进 query(例如「雷军」而不是「雷」)');
       }
 
-      const failures: string[] = [];
-
-      let source: 'monid' | WebSearchProvider | null = null;
-      let results: SearchResult[] = [];
-
-      const monidKey = await resolveMonidApiKey(env);
-      if (monidKey) {
-        try {
-          results = await searchViaMonid(monidKey, query, limit);
-          source = 'monid';
-        } catch (err) {
-          failures.push(`Monid 搜索失败（${searchErrorMessage(err, '未知错误')}）`);
-        }
-      } else {
-        failures.push('未配置 Monid 搜索 Key（后台 AI 设置 → 联网搜索）');
-      }
-
-      if (!source) {
-        const provider = resolveSearchProvider(env);
-        try {
-          results = await searchViaCloudflare(env, query, limit);
-          source = provider;
-        } catch (err) {
-          failures.push(`Web Search API 失败（${searchErrorMessage(err, '未知错误')}）`);
-        }
-      }
-
-      if (!source) throw AppError.upstream(`联网搜索失败：${failures.join('；')}`);
-
+      const { source, results } = await searchWeb(env, query, limit);
       const label = source === 'monid' ? 'Monid' : `Cloudflare/${source}`;
       return {
         summary: `搜索「${query}」（${label}，${results.length} 条）`,

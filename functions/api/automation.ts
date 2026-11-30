@@ -13,7 +13,14 @@
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AutomationTaskView, PostStatus } from '@shared/types';
+import type { AutomationTask, AutomationTaskView, AutomationWorkflowNode, PostStatus } from '@shared/types';
+import {
+  createWorkflowNode,
+  defaultWorkflow,
+  normalizeWorkflow,
+  validateWorkflow,
+  workflowLegacyFields,
+} from '@shared/workflow';
 import {
   computeNextRun,
   describeSchedule,
@@ -36,6 +43,7 @@ import {
   scheduleOf,
   type AutomationTaskRowWithColumn,
 } from '../lib/automation';
+import { resolveWorkflow } from '../lib/workflow';
 import { first, run } from '../lib/db';
 import type { AppEnv, Env, SessionUser } from '../lib/env';
 import { AppError } from '../lib/errors';
@@ -59,6 +67,8 @@ const taskBody = z.object({
   prompt: z.string().trim().min(1, '写作要求不能为空').max(4000),
   columnId: z.number().int().positive().nullable().optional(),
   tags: z.array(z.string().trim().max(40)).max(20).optional(),
+  /** 工作流节点；缺省时按任务级字段推导等价流程（兼容旧客户端）。 */
+  workflow: z.array(z.unknown()).max(40).optional(),
   coverMode: COVER_MODE.optional(),
   coverPrompt: z.string().trim().max(2000).optional(),
   coverUrl: z.string().trim().max(1000).nullable().optional(),
@@ -108,6 +118,121 @@ async function displayName(env: Env, user: SessionUser): Promise<string> {
   return row?.name || user.username;
 }
 
+/* --------------------------------------------------------------- 工作流 */
+
+/** 校验工作流结构：必须有启用的正文与发布节点。 */
+function assertWorkflowValid(workflow: AutomationWorkflowNode[]): void {
+  const message = validateWorkflow(workflow);
+  if (message) throw AppError.badRequest(message);
+}
+
+/** 新建任务：显式工作流优先，否则按任务级字段推导等价流程。 */
+function createWorkflowOf(body: {
+  workflow?: unknown[];
+  prompt: string;
+  coverMode?: AutomationWorkflowNode['coverMode'];
+  coverPrompt?: string;
+  coverUrl?: string | null;
+  coverDescribe?: boolean;
+  publishMode?: 'draft' | 'publish';
+  wechatPush?: boolean;
+  wechatArticleType?: 'news' | 'newspic';
+}): AutomationWorkflowNode[] {
+  if (body.workflow !== undefined) return normalizeWorkflow(body.workflow);
+  return defaultWorkflow({
+    prompt: body.prompt,
+    coverMode: body.coverMode ?? 'ai',
+    coverPrompt: body.coverPrompt,
+    coverUrl: body.coverUrl,
+    coverDescribe: body.coverDescribe,
+    publishMode: body.publishMode ?? 'draft',
+    wechatPush: body.wechatPush,
+    wechatArticleType: body.wechatArticleType,
+  });
+}
+
+/**
+ * 旧客户端只提交任务级字段（封面 / 发布方式 / 公众号）时，把这些改动合并进
+ * 既有工作流，而不是用默认流程覆盖——否则会静默丢掉用户自定义的节点。
+ */
+function mergeLegacyOverrides(
+  workflow: AutomationWorkflowNode[],
+  body: {
+    coverMode?: AutomationWorkflowNode['coverMode'];
+    coverPrompt?: string;
+    coverUrl?: string | null;
+    coverDescribe?: boolean;
+    publishMode?: 'draft' | 'publish';
+    wechatPush?: boolean;
+    wechatArticleType?: 'news' | 'newspic';
+  },
+): AutomationWorkflowNode[] {
+  const nodes = [...workflow];
+  const current = workflowLegacyFields(nodes);
+
+  const touchCover =
+    body.coverMode !== undefined ||
+    body.coverPrompt !== undefined ||
+    body.coverUrl !== undefined ||
+    body.coverDescribe !== undefined;
+  if (touchCover) {
+    const patch = {
+      coverMode: body.coverMode ?? current.coverMode,
+      coverPrompt: body.coverPrompt ?? current.coverPrompt,
+      coverUrl: body.coverUrl !== undefined ? body.coverUrl : current.coverUrl,
+      coverDescribe: body.coverDescribe ?? current.coverDescribe,
+    };
+    const index = nodes.findIndex((node) => node.type === 'cover');
+    const coverNode = index >= 0 ? nodes[index] : undefined;
+    if (coverNode) nodes[index] = { ...coverNode, ...patch };
+    else nodes.push(createWorkflowNode('cover', patch));
+  }
+
+  if (body.publishMode !== undefined) {
+    const index = nodes.findIndex((node) => node.type === 'publish');
+    const publishNode = index >= 0 ? nodes[index] : undefined;
+    if (publishNode) nodes[index] = { ...publishNode, publishMode: body.publishMode };
+  }
+
+  if (body.wechatPush === true) {
+    const index = nodes.findIndex((node) => node.type === 'wechat');
+    const wechatNode = index >= 0 ? nodes[index] : undefined;
+    if (wechatNode) {
+      nodes[index] = {
+        ...wechatNode,
+        enabled: true,
+        wechatArticleType: body.wechatArticleType ?? wechatNode.wechatArticleType ?? 'news',
+      };
+    } else {
+      nodes.push(
+        createWorkflowNode('wechat', {
+          wechatArticleType: body.wechatArticleType ?? current.wechatArticleType,
+        }),
+      );
+    }
+  } else if (body.wechatPush === false) {
+    // 老客户端用布尔开关表达「关闭公众号」；保留节点但禁用，便于重新启用。
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node?.type === 'wechat') nodes[i] = { ...node, enabled: false };
+    }
+  } else if (body.wechatArticleType !== undefined) {
+    const index = nodes.findIndex((node) => node.type === 'wechat');
+    const wechatNode = index >= 0 ? nodes[index] : undefined;
+    if (wechatNode) nodes[index] = { ...wechatNode, wechatArticleType: body.wechatArticleType };
+  }
+
+  return nodes;
+}
+
+/** 工作流里的「指定封面」必须能解析成站内路径或 http(s) 直链。 */
+function assertCoverSource(workflow: AutomationWorkflowNode[]): void {
+  const legacy = workflowLegacyFields(workflow);
+  if (legacy.coverMode === 'fallback' && !isUsableCoverSource(legacy.coverUrl)) {
+    throw AppError.badRequest('指定封面需要填写图片地址:http(s) 直链,或从媒体库选择一张图片');
+  }
+}
+
 /** 把请求体里的排期字段整理成 ScheduleInput。 */
 function scheduleInputOf(body: {
   recurrence: ScheduleInput['recurrence'];
@@ -131,13 +256,15 @@ function scheduleInputOf(body: {
 
 type PostRef = { id: number; slug: string; title: string; status: PostStatus };
 
-/** 组装后台视图：展开标签、专栏、最近文章。 */
+/** 组装后台视图：展开标签、专栏、最近文章与工作流。 */
 function toView(row: AutomationTaskRowWithColumn, posts: Map<number, PostRef>): AutomationTaskView {
-  const { tags_json, column_slug, column_name, ...rest } = row;
+  const { tags_json, workflow_json: _workflow_json, column_slug, column_name, ...rest } = row;
   const found = rest.last_post_id != null ? posts.get(rest.last_post_id) ?? null : null;
   return {
     ...rest,
     tags: parseTagsJson(tags_json),
+    // 老任务没有 workflow_json，这里按任务级字段推导等价流程，编辑器直接可改。
+    workflow: resolveWorkflow(row as AutomationTask),
     column:
       row.column_id != null && column_slug
         ? { id: row.column_id, slug: column_slug, name: column_name ?? column_slug }
@@ -188,12 +315,14 @@ automationRoutes.post('/', async (c) => {
     throw AppError.badRequest('指定封面需要填写图片地址:http(s) 直链,或从媒体库选择一张图片');
   }
 
+  const workflow = createWorkflowOf(body);
+  assertWorkflowValid(workflow);
+  assertCoverSource(workflow);
+  const legacy = workflowLegacyFields(workflow);
+
   const columnId = await resolveColumnId(c.env, body.columnId);
   const tags = (body.tags ?? []).filter(Boolean);
   const enabled = body.enabled !== false;
-  const coverMode = body.coverMode ?? 'ai';
-  // 看图写文只对「指定图片」有意义；其他模式即使提交 true 也按关闭处理。
-  const coverDescribe = coverMode === 'fallback' && body.coverDescribe === true;
   const nextRunAt = enabled ? computeNextRun(schedule, new Date()) : null;
 
   const result = await run(
@@ -201,17 +330,17 @@ automationRoutes.post('/', async (c) => {
     `INSERT INTO automation_tasks
        (name, prompt, column_id, tags_json, cover_mode, cover_prompt, cover_url, cover_describe, publish_mode,
         recurrence, time_of_day, times_of_day, weekday, day_of_month, start_date, end_date,
-        enabled, wechat_push, wechat_article_type, next_run_at, created_by, created_by_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        enabled, wechat_push, wechat_article_type, workflow_json, next_run_at, created_by, created_by_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     body.name,
     body.prompt,
     columnId,
     JSON.stringify(columnId == null ? tags : []),
-    coverMode,
-    body.coverPrompt ?? '',
-    body.coverUrl ?? null,
-    coverDescribe ? 1 : 0,
-    body.publishMode ?? 'draft',
+    legacy.coverMode,
+    legacy.coverPrompt,
+    legacy.coverUrl,
+    legacy.coverDescribe ? 1 : 0,
+    legacy.publishMode,
     body.recurrence,
     times[0] ?? body.timeOfDay,
     JSON.stringify(times),
@@ -220,8 +349,9 @@ automationRoutes.post('/', async (c) => {
     body.startDate,
     body.endDate ?? null,
     enabled ? 1 : 0,
-    body.wechatPush ? 1 : 0,
-    body.wechatArticleType ?? 'news',
+    legacy.wechatPush ? 1 : 0,
+    legacy.wechatArticleType,
+    JSON.stringify(workflow),
     nextRunAt,
     user.id,
     await displayName(c.env, user),
@@ -272,20 +402,17 @@ automationRoutes.put('/:id', async (c) => {
 
   const columnId =
     body.columnId === undefined ? existing.column_id : await resolveColumnId(c.env, body.columnId);
-  const coverMode = body.coverMode ?? existing.cover_mode;
-  const coverUrl = body.coverUrl !== undefined ? body.coverUrl : existing.cover_url;
-  if (coverMode === 'fallback' && !isUsableCoverSource(coverUrl)) {
-    throw AppError.badRequest('指定封面需要填写图片地址:http(s) 直链,或从媒体库选择一张图片');
-  }
-
   const enabled = body.enabled === undefined ? existing.enabled === 1 : body.enabled;
   const tags =
     body.tags !== undefined ? body.tags.filter(Boolean) : parseTagsJson(existing.tags_json);
-  // 看图写文只对「指定图片」生效；切回其他模式时自动关闭，避免残留 true。
-  const coverDescribe =
-    coverMode === 'fallback'
-      ? (body.coverDescribe ?? existing.cover_describe === 1)
-      : false;
+
+  // 显式工作流优先；旧客户端只改任务级字段时合并进既有流程，避免覆盖自定义节点。
+  let workflow =
+    body.workflow !== undefined ? normalizeWorkflow(body.workflow) : resolveWorkflow(existing);
+  workflow = mergeLegacyOverrides(workflow, body);
+  assertWorkflowValid(workflow);
+  assertCoverSource(workflow);
+  const legacy = workflowLegacyFields(workflow);
 
   await run(
     c.env,
@@ -294,17 +421,17 @@ automationRoutes.put('/:id', async (c) => {
         cover_url = ?, cover_describe = ?, publish_mode = ?, recurrence = ?, time_of_day = ?, times_of_day = ?,
         weekday = ?, day_of_month = ?,
         start_date = ?, end_date = ?, enabled = ?, wechat_push = ?, wechat_article_type = ?,
-        next_run_at = ?, updated_at = datetime('now')
+        workflow_json = ?, next_run_at = ?, updated_at = datetime('now')
       WHERE id = ?`,
     body.name ?? existing.name,
     body.prompt ?? existing.prompt,
     columnId,
     JSON.stringify(columnId == null ? tags : []),
-    coverMode,
-    body.coverPrompt ?? existing.cover_prompt,
-    coverUrl,
-    coverDescribe ? 1 : 0,
-    body.publishMode ?? existing.publish_mode,
+    legacy.coverMode,
+    legacy.coverPrompt,
+    legacy.coverUrl,
+    legacy.coverDescribe ? 1 : 0,
+    legacy.publishMode,
     merged.recurrence,
     times[0] ?? merged.timeOfDay,
     JSON.stringify(times),
@@ -313,8 +440,9 @@ automationRoutes.put('/:id', async (c) => {
     merged.startDate,
     merged.endDate ?? null,
     enabled ? 1 : 0,
-    body.wechatPush === undefined ? existing.wechat_push : body.wechatPush ? 1 : 0,
-    body.wechatArticleType ?? existing.wechat_article_type,
+    legacy.wechatPush ? 1 : 0,
+    legacy.wechatArticleType,
+    JSON.stringify(workflow),
     enabled ? computeNextRun(merged, new Date()) : null,
     id,
   );

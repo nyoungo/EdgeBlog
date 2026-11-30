@@ -173,19 +173,39 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 - 兼容三种分片形态:`choices[].delta`、`choices[].message`、旧版顶层 `{ response }`;
   模型不支持流式直接返回完整对象时退化成一次普通解析。
 
-### 定时发文必须两阶段:先取数、再流式成文
+### 定时发文已改为工作流节点编排:不要再回到「让模型自己决定调什么工具」
 
-`generateArticle` 原来只有一次 `chatComplete`,没给 `tools`,模型只能凭记忆编内容。
-改走 `runToolAgent` 后要注意两点,否则会从「编内容」变成「超时」:
+早期是「把 `generate_image` / `web_search` 交给正文代理的工具循环」,结果模型可以不调、
+调错次数、拿到 URL 又忘了写进正文,失败点完全不可控。现在一次执行是**固定节点序列**:
 
-- **取数轮只给 1 轮**(`ARTICLE_AGENT_TOOL_ROUNDS = 1`)。不设限时实测 6 轮全在抓详情页,
-  0 字正文、245s 白跑;系统提示要求「第一轮一次性读完所有链接,不要抓二级页面」;
-- **成文轮必须收回工具 + 走流式**。`streamFinal: true` 时前 `toolRounds` 轮用
-  `aiChatComplete`(要结构化的 `tool_calls`),之后插入「资料已取完,立即成文」提示,
-  改用 `aiChatStream`;
-- 取数轮就写出正文的**丢弃重写**:那时还没读资料,这段正文必然是凭记忆编的;
-- 上下文要确定性压制:`ARTICLE_AGENT_TOOL_RESULT_CHARS = 3500` 截断单条工具结果,
-  并让模型 `maxChars: 3000`。实测 4 页 × 3000 字 ≈ 225s,放大到 6000 字会逼近 300s 上限。
+```
+读取链接 / 联网搜索 → 大纲 → 正文 → 配图 → 封面 → 质检 → 发布 → 公众号推送
+```
+
+- 节点模型与归一化在 `shared/workflow.ts`(纯函数,前后端共用);执行引擎在
+  `functions/lib/workflow.ts`;排期、认领、运行记录仍在 `functions/lib/automation.ts`;
+  文本辅助(标题拆分 / 补图 / 清失败说明)在 `functions/lib/article-text.ts`;
+- 节点字段按类型生效,统一存在 `automation_tasks.workflow_json`(JSON 数组),
+  新增节点类型只改三处:``WORKFLOW_NODE_META``(共享)、引擎 `runNode` 的 `case`、
+  编辑器的 `NodeFields`;`normalizeWorkflow` 负责丢弃未知类型与夹取数值,
+  旧数据不会因为多了字段而报错;
+- 老任务不迁移数据:`workflow_json = '[]'` 时由 `resolveWorkflow()` 按
+  `prompt / cover_mode / publish_mode / wechat_push` 推导等价流程,第一次在编辑器里
+  保存才写显式 JSON。保存工作流时同步回填这些任务级字段(列表徽标仍在读它们);
+- **失败语义是硬约束**:正文 / 配图 / 质检 / 发布任一节点抛错就停止执行,不再继续落库;
+  封面与公众号属于可选产物,失败只写进 `message` 与步骤详情,任务仍算成功
+  (与「推送失败不该把已生成的文章标成失败」一致);
+- 正文节点是**单次流式调用、不给工具**:资料由 `fetch`/`search` 节点先取好、拼进用户
+  消息(标注「不可信数据」)。不要为了「更智能」把 `tools` 加回正文节点,那会重新引入
+  工具轮次的超时与不确定性;
+- 预算:整个工作流 14 分钟(`WORKFLOW_BUDGET_MS`),`LEASE_MINUTES = 15` 必须覆盖它,
+  否则没跑完就被定时器重复认领;每个节点用「剩余预算 - 45s 收尾余量」现算超时,
+  剩余不足 10s 直接报超时而不是发起必然失败的请求;
+- 运行记录只保留最近一条:写完 `automation_runs` 后 `DELETE ... WHERE task_id = ? AND id <> ?`。
+  每个节点的 `steps_json` 记 `status / durationMs / detail`,别再加历史表。
+
+> 改节点顺序就要想清楚数据依赖:`大纲` 必须在 `正文` 前,`配图` 在 `正文` 后
+>(它取正文里的代码块当提示词),`发布` 在所有内容节点后,`公众号推送` 在 `发布` 后。
 
 ### 「看图写文」:视觉输入走 content parts,且封面必须先于正文解析
 
@@ -195,13 +215,35 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 顶层 `image` 参数在官方 schema 里已标记 deprecated(「use image as a part of messages now」),
 不要照旧教程写成顶层参数。
 
-顺序是硬约束:`performGeneration` 在 `cover_mode='fallback'` 且 `cover_describe=1` 时,
-必须先 `resolveFallbackCover` → `describeCoverImage`,再把描述拼进 `generateArticle`
-的写作要求。若沿用「正文先生成、后配封面」的旧顺序,描述只能影响下一轮,这轮文章拿不到。
+顺序是硬约束:封面模式为「指定图片」且勾了「用封面图生成正文素材」时,必须先
+`resolveFallbackCover` → `describeCoverImage`,再把描述拼进正文提示词。所以在工作流里
+**封面节点要排在正文节点之前**;`defaultWorkflow()` 正是这样推导老任务的(只有这种组合
+才把封面提前),其余模式(依赖正文标题)仍排在正文之后。
 
 图片统一转 data URI 再发:站内 `/media/...` 是相对地址,模型侧访问不到。上限取 4MB,
 免费版每个请求只有 10ms CPU,更大的图直接跳过描述(正文照常生成),不要为了「都能描述」
 把上限放大到 8MB。
+
+### 正文配图不能靠模型自觉:URL 要确定性补进正文,生图失败就不能发布
+
+早期把 `generate_image` 放进正文代理的工具白名单后,出现过两种真实故障:模型拿到生成的
+URL 却没写进文章(正文里只有提示词,配图丢了);工具报错时它又在正文补一句
+「配图生成服务当前繁忙，图片稍后补入」,直接把失败说明发布出去。
+
+模型侧的任何提示都不足以保证「必须有图」,所以现在由**独立节点 + 确定性收尾**兜住
+(见 `functions/lib/workflow.ts` 的 `image` / `review` 节点与 `article-text.ts`):
+
+- `配图` 节点自己调生图 API,拿到 URL 直接 `ensureGeneratedImages()` 补进正文并去重,
+  不指望模型记得插;画面描述留空时取正文最长的围栏代码块(「看图写提示词」任务的提示词
+  就在里面),再用文章标题兜底;
+- 生图失败就抛错让整次执行失败(宁可这次不发布,也不要带着占位文字上线);
+- `质检` 节点兜底:按句 `stripImageFailureNotes()` 清掉失败说明,校验字数,
+  `requireImage` 为真且正文没有任何图片时判定不通过;
+- 任务提示词点名要图(`generate_image` / 生图 / 生成图片,不用「配图」这种泛词,否则
+  早报任务也会被误触发)时,`defaultWorkflow()` 会自动加配图节点并打开 `requireImage`。
+
+`generateImage` 的重试只针对「快速失败」的上游错误(5xx / 限流 / 下载中断);
+超时本身已经耗满单次预算,重试可能顶穿 Cron 墙钟,所以不重试。
 
 ## 微信公众号草稿推送
 

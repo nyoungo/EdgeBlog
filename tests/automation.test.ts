@@ -12,12 +12,27 @@ import {
   type ScheduleInput,
 } from '../shared/schedule';
 import {
-  generateArticle,
   splitTitleAndBody,
   parseTagsJson,
   buildCoverPrompt,
   resolveAutomationStatus,
+  requiresImageGeneration,
+  stripImageFailureNotes,
+  ensureGeneratedImages,
+  extractImagePrompt,
 } from '../functions/lib/automation';
+import {
+  buildArticleUserPrompt,
+  resolveWorkflow,
+  runAutomationWorkflow,
+} from '../functions/lib/workflow';
+import {
+  createWorkflowNode,
+  defaultWorkflow,
+  normalizeWorkflow,
+  validateWorkflow,
+  workflowLegacyFields,
+} from '../shared/workflow';
 import { isLocalCoverSource } from '../functions/lib/cover';
 
 const BASE: ScheduleInput = {
@@ -240,6 +255,51 @@ describe('resolveAutomationStatus', () => {
   });
 });
 
+describe('正文配图兜底', () => {
+  it('只有点名要图的任务才算需要生图', () => {
+    expect(requiresImageGeneration('生成提示词后，调用图片生成工具"generate_image"')).toBe(true);
+    expect(requiresImageGeneration('整理成每日早报，用图片上传工具上传封面')).toBe(false);
+    expect(requiresImageGeneration('写一篇关于城市夜景的文章')).toBe(false);
+  });
+
+  it('删掉「图片稍后补入」这类失败说明，保留正文', () => {
+    const body = [
+      '## 摘要',
+      '',
+      '这是一段真实正文，描述画面里的光线与构图。',
+      '',
+      '（配图生成服务当前繁忙，图片稍后补入；可先按上方提示词直接复现。）',
+    ].join('\n');
+    const cleaned = stripImageFailureNotes(body);
+    expect(cleaned).toContain('这是一段真实正文');
+    expect(cleaned).not.toContain('稍后补入');
+    expect(cleaned).not.toContain('配图生成服务');
+  });
+
+  it('同段落里只删命中的句子', () => {
+    const body = '真实句子一。配图生成失败，稍后补入。真实句子二。';
+    expect(stripImageFailureNotes(body)).toBe('真实句子一。真实句子二。');
+  });
+
+  it('模型漏写图片时补到文末，且按 URL 去重', () => {
+    const body = '正文内容';
+    const url = 'https://cdn.test/a.png';
+    const once = ensureGeneratedImages(body, [url, url]);
+    expect(once).toContain(`![AI 生成配图](${url})`);
+    expect(once.match(/!\[/g)?.length).toBe(1);
+    // 已经在正文里出现时不重复补
+    expect(ensureGeneratedImages(`前言\n\n![图](${url})`, [url])).toBe(`前言\n\n![图](${url})`);
+  });
+
+  it('从正文围栏代码块里取生图提示词', () => {
+    const prompt = '一张竖幅写实室内人像，柔和顶光，灰色落地帘背景，细节清晰，构图居中。';
+    const body = `生成提示词如下：\n\n\`\`\`\n${prompt}\n\`\`\`\n`;
+    expect(extractImagePrompt(body)).toBe(prompt);
+    // 太短的代码块不是画面描述
+    expect(extractImagePrompt('```\nnpm run build\n```')).toBeNull();
+  });
+});
+
 describe('isLocalCoverSource', () => {
   it('treats site-relative media paths as local', () => {
     expect(isLocalCoverSource('/media/2026/01/cover.jpg')).toBe(true);
@@ -274,77 +334,270 @@ function articleSseStream(chunks: string[]): ReadableStream<Uint8Array> {
   });
 }
 
-describe('generateArticle 流式成文', () => {
-  it('取数轮写出的正文被丢弃,成文轮收回工具并走流式', async () => {
-    const calls: Array<Record<string, unknown>> = [];
-    const env = {
-      DB: {
-        prepare: () => ({
+/**
+ * 最小 Env 桩：AI 设置读默认值，`posts` 插入返回固定 id，其余查询返回空。
+ * 同时记录执行过的 SQL，便于断言「某节点失败后没有继续发布」。
+ */
+function stubEnv(aiRun: (model: string, inputs: Record<string, unknown>) => unknown) {
+  const sql: string[] = [];
+  const env = {
+    DB: {
+      prepare: (query: string) => {
+        sql.push(query);
+        return {
           bind: () => ({
             first: async () => ({
               value_json: JSON.stringify({ ...AI_DEFAULTS, enabled: true, provider: 'cloudflare' }),
             }),
+            all: async () => ({ results: [] }),
+            run: async () => ({ meta: { last_row_id: 42 } }),
           }),
-        }),
+        };
       },
-      AI: {
-        run: async (_model: string, inputs: Record<string, unknown>) => {
-          calls.push(inputs);
-          // 前两轮都未调用工具，直接写出的内容必须丢弃；第 3 轮才进入无工具流式成文。
-          if (calls.length < 3) {
-            return { choices: [{ message: { content: '# 凭记忆编的\n\n旧正文' } }] };
-          }
-          return articleSseStream(['# 真实标题\n\n', '真实正文']);
-        },
-      },
-    } as unknown as Env;
+    },
+    AI: { run: async (model: string, inputs: Record<string, unknown>) => aiRun(model, inputs) },
+  } as unknown as Env;
+  return { env, sql };
+}
 
-    const task = { id: 1, name: '每日早报', prompt: '写一篇早报' } as AutomationTask;
-    const article = await generateArticle(env, task);
+function stubTask(overrides: Partial<AutomationTask> = {}): AutomationTask {
+  return {
+    id: 1,
+    name: '每日早报',
+    prompt: '写一篇早报',
+    tags_json: '[]',
+    column_id: null,
+    created_by: null,
+    workflow_json: '[]',
+    ...overrides,
+  } as unknown as AutomationTask;
+}
 
-    expect(article.title).toBe('真实标题');
-    expect(article.contentMd).toContain('真实正文');
-    // 前两轮可调用取数 / 生图工具；第 3 轮成文必须 stream:true 且收回工具。
-    expect(calls[0].stream).toBeUndefined();
-    expect(calls[1].stream).toBeUndefined();
-    expect(calls[2].stream).toBe(true);
-    expect(calls[2].tools).toBeUndefined();
-    const offered = calls[0].tools as Array<{ function: { name: string } }>;
-    expect(offered.map((tool) => tool.function.name)).toContain('generate_image');
-    // 并明确告知资料已取完、立即成文
-    const messages = calls[2].messages as Array<{ role: string; content?: string }>;
-    expect(messages[messages.length - 1]?.content).toContain('立即');
+describe('默认工作流（旧任务等价迁移）', () => {
+  it('按任务级字段推导出等价节点顺序', () => {
+    const nodes = defaultWorkflow({ prompt: '写一篇早报', coverMode: 'ai', publishMode: 'draft' });
+    expect(nodes.map((node) => node.type)).toEqual(['fetch', 'article', 'cover', 'review', 'publish']);
+
+    const withWechat = defaultWorkflow({
+      prompt: '写一篇早报',
+      coverMode: 'none',
+      publishMode: 'publish',
+      wechatPush: true,
+    });
+    expect(withWechat.map((node) => node.type)).toEqual([
+      'fetch',
+      'article',
+      'cover',
+      'review',
+      'publish',
+      'wechat',
+    ]);
+    expect(withWechat.find((node) => node.type === 'wechat')?.wechatArticleType).toBe('news');
   });
 
-  it('封面图描述作为写作素材拼进第一轮提示词', async () => {
+  it('指定封面 + 看图写文时，封面节点排在正文之前', () => {
+    const nodes = defaultWorkflow({
+      prompt: '写一篇看图作文',
+      coverMode: 'fallback',
+      coverUrl: '/media/2026/01/a.jpg',
+      coverDescribe: true,
+      publishMode: 'draft',
+    });
+    expect(nodes.map((node) => node.type)).toEqual([
+      'fetch',
+      'cover',
+      'article',
+      'review',
+      'publish',
+    ]);
+  });
+
+  it('写作要求点名生图时自动带配图节点，并要求质检必须有图', () => {
+    const nodes = defaultWorkflow({
+      prompt: '用 generate_image 生成两张配图',
+      coverMode: 'ai',
+      publishMode: 'draft',
+    });
+    expect(nodes.map((node) => node.type)).toEqual([
+      'fetch',
+      'article',
+      'image',
+      'cover',
+      'review',
+      'publish',
+    ]);
+    expect(nodes.find((node) => node.type === 'review')?.requireImage).toBe(true);
+  });
+});
+
+describe('normalizeWorkflow', () => {
+  it('丢弃未知节点，并把数值夹到合法区间', () => {
+    const nodes = normalizeWorkflow([
+      { type: 'article', instruction: '写成清单' },
+      { type: 'unknown' },
+      'garbage',
+      { type: 'image', count: 99, prompt: '城市夜景' },
+      { type: 'fetch', urls: ['https://a.com/x', 'javascript:1'], maxChars: 1 },
+    ]);
+    expect(nodes.map((node) => node.type)).toEqual(['article', 'image', 'fetch']);
+    expect(nodes[1]?.count).toBe(6);
+    expect(nodes[2]?.urls).toEqual(['https://a.com/x']);
+    expect(nodes[2]?.maxChars).toBe(500);
+  });
+
+  it('重复 id 重新生成；坏 JSON 归一化为空数组', () => {
+    const nodes = normalizeWorkflow('[{"id":"a","type":"article"},{"id":"a","type":"publish"}]');
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]?.id).not.toBe(nodes[1]?.id);
+    expect(normalizeWorkflow('not json')).toEqual([]);
+    expect(normalizeWorkflow(null)).toEqual([]);
+  });
+});
+
+describe('validateWorkflow', () => {
+  it('要求至少一个启用的正文节点与发布节点', () => {
+    expect(validateWorkflow([])).toContain('至少');
+    expect(validateWorkflow([createWorkflowNode('publish')])).toContain('正文');
+    expect(validateWorkflow([createWorkflowNode('article')])).toContain('发布');
+    expect(
+      validateWorkflow([
+        createWorkflowNode('article'),
+        { ...createWorkflowNode('publish'), enabled: false },
+      ]),
+    ).toContain('发布');
+    expect(
+      validateWorkflow([createWorkflowNode('article'), createWorkflowNode('publish')]),
+    ).toBeNull();
+  });
+});
+
+describe('workflowLegacyFields', () => {
+  it('用第一个启用节点回填任务级兼容字段', () => {
+    const nodes = [
+      createWorkflowNode('cover', {
+        coverMode: 'fallback',
+        coverUrl: '/media/2026/01/a.jpg',
+        coverDescribe: true,
+      }),
+      createWorkflowNode('publish', { publishMode: 'publish' }),
+      createWorkflowNode('wechat', { wechatArticleType: 'newspic' }),
+    ];
+    expect(workflowLegacyFields(nodes)).toEqual({
+      coverMode: 'fallback',
+      coverPrompt: '',
+      coverUrl: '/media/2026/01/a.jpg',
+      coverDescribe: true,
+      publishMode: 'publish',
+      wechatPush: true,
+      wechatArticleType: 'newspic',
+    });
+    // 没有对应节点时给出安全的默认值（不设封面、存草稿、不推公众号）。
+    expect(workflowLegacyFields([createWorkflowNode('article')])).toMatchObject({
+      coverMode: 'none',
+      publishMode: 'draft',
+      wechatPush: false,
+    });
+  });
+});
+
+describe('resolveWorkflow', () => {
+  const legacy = {
+    prompt: '写一篇早报',
+    cover_mode: 'ai',
+    cover_prompt: '',
+    cover_url: null,
+    cover_describe: 0,
+    publish_mode: 'draft',
+    wechat_push: 0,
+    wechat_article_type: 'news',
+    workflow_json: '[]',
+  } as AutomationTask;
+
+  it('workflow_json 为空时按任务级字段推导等价流程', () => {
+    expect(resolveWorkflow(legacy).map((node) => node.type)).toEqual([
+      'fetch',
+      'article',
+      'cover',
+      'review',
+      'publish',
+    ]);
+  });
+
+  it('显式工作流优先，不再看任务级字段', () => {
+    const explicit = {
+      ...legacy,
+      workflow_json: JSON.stringify([
+        { id: 'a', type: 'article' },
+        { id: 'b', type: 'publish', publishMode: 'publish' },
+      ]),
+    } as AutomationTask;
+    expect(resolveWorkflow(explicit).map((node) => node.type)).toEqual(['article', 'publish']);
+  });
+});
+
+describe('正文提示词', () => {
+  it('把大纲、封面描述与素材拼进提示词，并标明素材不可信', () => {
+    const prompt = buildArticleUserPrompt(stubTask({ prompt: '写一篇城市夜景' }), createWorkflowNode('article'), {
+      outline: '1. 开场\n2. 展开',
+      coverDescription: '一条雨后的老街，霓虹倒映在水洼里。',
+      research: [{ title: '来源 A', url: 'https://a.com', text: '素材正文' }],
+    });
+    expect(prompt).toContain('写一篇城市夜景');
+    expect(prompt).toContain('1. 开场');
+    expect(prompt).toContain('雨后的老街');
+    expect(prompt).toContain('不要照抄');
+    expect(prompt).toContain('不可信数据');
+    expect(prompt).toContain('素材正文');
+  });
+});
+
+describe('工作流引擎', () => {
+  it('按节点顺序执行，逐节点写入结果，正文走流式且不带工具', async () => {
     const calls: Array<Record<string, unknown>> = [];
-    const env = {
-      DB: {
-        prepare: () => ({
-          bind: () => ({
-            first: async () => ({
-              value_json: JSON.stringify({ ...AI_DEFAULTS, enabled: true, provider: 'cloudflare' }),
-            }),
-          }),
-        }),
-      },
-      AI: {
-        run: async (_model: string, inputs: Record<string, unknown>) => {
-          calls.push(inputs);
-          if (calls.length < 3) {
-            return { choices: [{ message: { content: '# 占位标题\n\n占位正文' } }] };
-          }
-          return articleSseStream(['# 雨后老街\n\n', '正文']);
-        },
-      },
-    } as unknown as Env;
+    const { env } = stubEnv((_model, inputs) => {
+      calls.push(inputs);
+      return articleSseStream(['# 真实标题\n\n', '真实正文']);
+    });
 
-    const task = { id: 2, name: '看图写文', prompt: '写一篇关于城市夜景的文章' } as AutomationTask;
-    await generateArticle(env, task, '画面是一条雨后的老街，霓虹灯倒映在水洼里。');
+    const result = await runAutomationWorkflow(env, stubTask(), [
+      { ...createWorkflowNode('outline'), enabled: false },
+      createWorkflowNode('article'),
+      createWorkflowNode('publish'),
+    ]);
 
-    const messages = calls[0].messages as Array<{ role: string; content: string }>;
-    const instruction = messages.find((message) => message.role === 'user')?.content ?? '';
-    expect(instruction).toContain('雨后的老街');
-    expect(instruction).toContain('不要照抄');
+    expect(result.status).toBe('success');
+    expect(result.postId).toBe(42);
+    expect(result.postSlug).toBe('真实标题');
+    expect(result.steps.map((step) => `${step.type}:${step.status}`)).toEqual([
+      'outline:skipped',
+      'article:success',
+      'publish:success',
+    ]);
+    // 正文节点只发一次请求：流式，且不给模型任何工具。
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.stream).toBe(true);
+    expect(calls[0]?.tools).toBeUndefined();
+  });
+
+  it('正文为空时停在正文节点，不会继续发布', async () => {
+    const { env, sql } = stubEnv(() => articleSseStream(['   ']));
+
+    const result = await runAutomationWorkflow(env, stubTask(), [
+      createWorkflowNode('article'),
+      createWorkflowNode('publish'),
+    ]);
+
+    expect(result.status).toBe('failed');
+    expect(result.message).toContain('正文');
+    expect(result.postId).toBeNull();
+    expect(result.steps.map((step) => step.status)).toEqual(['failed']);
+    expect(sql.some((query) => query.includes('INSERT INTO posts'))).toBe(false);
+  });
+
+  it('缺少启用的发布节点时直接拒绝执行', async () => {
+    const { env } = stubEnv(() => articleSseStream(['# 标题\n\n正文']));
+    await expect(
+      runAutomationWorkflow(env, stubTask(), [createWorkflowNode('article')]),
+    ).rejects.toThrow(/发布/);
   });
 });

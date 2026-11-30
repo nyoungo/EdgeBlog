@@ -165,6 +165,30 @@ export interface GenerateImageOptions {
   size?: string;
   /** 覆盖设置里的 `imageTimeoutMs`。 */
   timeoutMs?: number;
+  /**
+   * 失败重试次数（不含首次），上限 3。
+   *
+   * 只对「快速失败」的上游错误（网关 5xx、限流、下载中断）重试；超时本身已经
+   * 等满了预算，再重试一次就可能顶穿定时任务的 Cron 墙钟，所以不重试。
+   */
+  retries?: number;
+}
+
+/** 生成过程中的短暂停，给上游一次恢复机会。 */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 是否值得重试。
+ *
+ * 上游错误与限流通常是瞬时的；参数错误、图片超大、格式不支持重试也没用。
+ * 超时文案要排除——那一次已经把「单次请求最多等多久」耗光了。
+ */
+export function isRetryableImageError(err: unknown): boolean {
+  if (!(err instanceof AppError)) return false;
+  if (err.code !== 'UPSTREAM_ERROR' && err.code !== 'RATE_LIMITED') return false;
+  return !/超时/.test(err.message);
 }
 
 /** 用 Workers AI 绑定生成图片。 */
@@ -323,10 +347,22 @@ export async function generateImage(
   if (!clean) throw AppError.badRequest('请提供画面描述');
   const size = (options.size ?? ai.imageSize).trim();
   const timeoutMs = options.timeoutMs ?? ai.imageTimeoutMs;
+  const attempts = Math.max(1, Math.min(4, (options.retries ?? 1) + 1));
 
-  return ai.imageProvider === 'cloudflare'
-    ? generateViaCloudflare(env, ai, clean, size, timeoutMs)
-    : generateViaOpenAiCompatible(env, ai, clean, size, timeoutMs);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return ai.imageProvider === 'cloudflare'
+        ? await generateViaCloudflare(env, ai, clean, size, timeoutMs)
+        : await generateViaOpenAiCompatible(env, ai, clean, size, timeoutMs);
+    } catch (err) {
+      lastError = err;
+      if (attempt === attempts - 1 || !isRetryableImageError(err)) throw err;
+      await sleep(1_000 * (attempt + 1));
+    }
+  }
+  // 循环只会在每次都被 throw 时走到这里。
+  throw lastError instanceof Error ? lastError : AppError.upstream('生图失败，请稍后重试');
 }
 
 export interface StoredGeneratedImage extends IngestedImage {

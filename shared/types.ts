@@ -219,6 +219,87 @@ export type AutomationCoverMode = 'ai' | 'agent' | 'fallback' | 'none';
 /** 生成后的处理方式：draft = 保存为草稿；publish = 直接发布上线。 */
 export type AutomationPublishMode = 'draft' | 'publish';
 
+/**
+ * 工作流节点类型。
+ *
+ *   fetch   读取链接（fetch_web_page）
+ *   search  联网搜索（web_search）
+ *   outline 大纲
+ *   article 正文
+ *   image   配图（generate_image）
+ *   cover   封面
+ *   review  质检
+ *   publish 发布（落库）
+ *   wechat  公众号推送
+ */
+export type AutomationWorkflowNodeType =
+  | 'fetch'
+  | 'search'
+  | 'outline'
+  | 'article'
+  | 'image'
+  | 'cover'
+  | 'review'
+  | 'publish'
+  | 'wechat';
+
+/**
+ * 一个工作流节点。
+ *
+ * 字段按类型生效（其余字段忽略），这样节点在 JSON 里是普通对象，前后端与
+ * 数据库都能直接存取，不需要为每种类型各写一套表结构。
+ */
+export interface AutomationWorkflowNode {
+  /** 任务内唯一，用于前端 key 与运行记录的节点定位。 */
+  id: string;
+  type: AutomationWorkflowNodeType;
+  enabled: boolean;
+  /** 自定义名称，留空用类型默认名。 */
+  label?: string;
+  /** fetch：固定链接；留空则自动从写作要求里提取。 */
+  urls?: string[];
+  /** fetch：单页正文的字符上限。 */
+  maxChars?: number;
+  /** search：关键词；留空则取写作要求前 60 字。 */
+  query?: string;
+  /** search：结果条数。 */
+  limit?: number;
+  /** outline / article：额外要求。 */
+  instruction?: string;
+  /** image：画面描述；留空则从正文代码块/标题自动生成。 */
+  prompt?: string;
+  /** image：生成张数。 */
+  count?: number;
+  /** cover：封面策略。 */
+  coverMode?: AutomationCoverMode;
+  /** cover：生成封面的额外提示。 */
+  coverPrompt?: string;
+  /** cover：指定封面地址（fallback）。 */
+  coverUrl?: string | null;
+  /** cover：用视觉模型解析指定封面，作为正文素材。 */
+  coverDescribe?: boolean;
+  /** review：正文最少字数。 */
+  minChars?: number;
+  /** review：是否必须有配图。 */
+  requireImage?: boolean;
+  /** publish：落库方式。 */
+  publishMode?: AutomationPublishMode;
+  /** wechat：推送类型。 */
+  wechatArticleType?: WechatArticleType;
+}
+
+/** 运行记录里的单个节点执行结果。 */
+export interface AutomationWorkflowStep {
+  nodeId: string;
+  type: AutomationWorkflowNodeType;
+  label: string;
+  status: 'success' | 'failed' | 'skipped';
+  startedAt: string;
+  durationMs: number;
+  /** 一句产出摘要或失败原因。 */
+  detail: string;
+}
+
 export type AutomationRunStatus = 'success' | 'failed';
 export type AutomationLastStatus = AutomationRunStatus | 'running';
 
@@ -257,10 +338,12 @@ export interface AutomationTask {
   start_date: string;
   end_date: string | null;
   enabled: 0 | 1;
-  /** 生成成功后是否同步推送到微信公众号草稿箱。 */
+  /** 生成成功后是否同步推送到微信公众号草稿箱（由工作流里的公众号节点同步）。 */
   wechat_push: 0 | 1;
   /** 同步到公众号时的消息类型：图文消息 / 图片消息（贴图）。 */
   wechat_article_type: WechatArticleType;
+  /** 工作流节点 JSON；'[]' 表示沿用任务级旧字段推导的默认流程。 */
+  workflow_json: string;
   next_run_at: string | null;
   last_run_at: string | null;
   last_status: AutomationLastStatus | null;
@@ -273,8 +356,10 @@ export interface AutomationTask {
 }
 
 /** 后台列表用的任务视图：标签与归属已在服务端展开。 */
-export interface AutomationTaskView extends Omit<AutomationTask, 'tags_json'> {
+export interface AutomationTaskView extends Omit<AutomationTask, 'tags_json' | 'workflow_json'> {
   tags: string[];
+  /** 已解析的工作流；老任务由任务级字段自动推导。 */
+  workflow: AutomationWorkflowNode[];
   column: ColumnRef | null;
   /** 最近一次成功生成的文章（供列表跳转）。 */
   last_post: { id: number; slug: string; title: string; status: PostStatus } | null;
@@ -289,6 +374,8 @@ export interface AutomationRun {
   post_id: number | null;
   post_slug: string | null;
   cover_url: string | null;
+  /** 本次执行里每个节点的结果。 */
+  steps: AutomationWorkflowStep[];
   started_at: string | null;
   finished_at: string;
   created_at: string;

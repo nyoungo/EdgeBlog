@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Env } from '../functions/lib/env';
 import { aiImageReady } from '../functions/lib/ai';
-import { parseImageResponse, resolveImageEndpoint } from '../functions/lib/image-gen';
+import {
+  isRetryableImageError,
+  parseImageResponse,
+  resolveImageEndpoint,
+} from '../functions/lib/image-gen';
+import { AppError } from '../functions/lib/errors';
 import { AI_DEFAULTS } from '../shared/settings-defaults';
 
 function fakeEnv(overrides: Partial<Env> = {}): Env {
@@ -64,6 +69,23 @@ describe('aiImageReady', () => {
     const base = { ...AI_DEFAULTS, imageEnabled: true, imageProvider: 'openai' as const };
     expect(aiImageReady(fakeEnv(), base)).toBe(false);
     expect(aiImageReady(fakeEnv(), { ...base, imageApiKey: 'sk-test' })).toBe(true);
+  });
+});
+
+describe('isRetryableImageError', () => {
+  it('网关/限流类上游错误可以重试', () => {
+    expect(isRetryableImageError(AppError.upstream('生图服务返回错误：HTTP 502'))).toBe(true);
+    expect(isRetryableImageError(new AppError('RATE_LIMITED', '请求过于频繁'))).toBe(true);
+  });
+
+  it('超时已经等满预算，不再重试', () => {
+    expect(isRetryableImageError(AppError.upstream('生图请求超时，请稍后重试'))).toBe(false);
+  });
+
+  it('参数/体积/格式类错误重试也没用', () => {
+    expect(isRetryableImageError(AppError.badRequest('尚未配置生图接口地址'))).toBe(false);
+    expect(isRetryableImageError(AppError.payloadTooLarge('生图结果超过 8MB 限制'))).toBe(false);
+    expect(isRetryableImageError(new Error('boom'))).toBe(false);
   });
 });
 
