@@ -52,6 +52,20 @@ const IMAGE_PROVIDERS: Array<{
   },
 ];
 
+/** 生图测试的返回结构：成功时给出可直接显示的预览地址。 */
+type ImageTestResult =
+  | {
+      ok: true;
+      url: string;
+      provider: string;
+      model: string;
+      width: number | null;
+      height: number | null;
+      size: number;
+      durationMs: number;
+    }
+  | { ok: false; message: string };
+
 type FormState = Omit<
   AiSettingsView,
   'hasApiKey' | 'hasMonidApiKey' | 'hasImageApiKey' | 'bindingAvailable' | 'ready'
@@ -108,6 +122,9 @@ export function AiSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  /** 生图测试结果：成功带预览地址，失败带原因。 */
+  const [imageTest, setImageTest] = useState<ImageTestResult | null>(null);
+  const [imageTesting, setImageTesting] = useState(false);
   const [models, setModels] = useState<Array<{ id: string; label: string }>>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
 
@@ -243,6 +260,37 @@ export function AiSettingsPage() {
       toastError(err instanceof Error ? err.message : '测试失败');
     } finally {
       setTesting(false);
+    }
+  };
+
+  /**
+   * 测试生图 API。
+   *
+   * 服务端读的是**已保存**的设置（API Key 不回传前端），所以改完地址 / 模型 /
+   * Key 要先保存再测；结果图会存入媒体库并标记为未使用。
+   */
+  const testImageApi = async () => {
+    setImageTesting(true);
+    setImageTest(null);
+    try {
+      const { data } = await api.post<{
+        url: string;
+        provider: string;
+        model: string;
+        width: number | null;
+        height: number | null;
+        size: number;
+        durationMs: number;
+      }>('/ai/test-image', {});
+      setImageTest({ ok: true, ...data });
+      success('生图 API 可用');
+    } catch (err) {
+      setImageTest({
+        ok: false,
+        message: err instanceof Error ? err.message : '生图测试失败',
+      });
+    } finally {
+      setImageTesting(false);
     }
   };
 
@@ -479,6 +527,46 @@ export function AiSettingsPage() {
             label="启用生图"
             description="关闭时 agent 不会调用生图工具，也不会产生生图费用"
           />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={imageTesting}
+              disabled={!form.imageEnabled || !imageUsable}
+              onClick={() => void testImageApi()}
+            >
+              <Icon name="zap" size={15} /> 测试生图
+            </Button>
+            <span className="text-xs text-muted">按已保存的配置生成一张测试图，改动请先保存</span>
+          </div>
+
+          {imageTest?.ok && (
+            <div className="rounded-xl bg-surface-2/60 p-3">
+              <p className="text-xs leading-relaxed text-muted">
+                {imageTest.provider} · {imageTest.model} ·{' '}
+                {imageTest.width && imageTest.height
+                  ? `${imageTest.width}×${imageTest.height}`
+                  : '尺寸未知'}{' '}
+                · {Math.round(imageTest.size / 1024)} KB · {(imageTest.durationMs / 1000).toFixed(1)}s
+              </p>
+              <img
+                src={imageTest.url}
+                alt="生图测试结果"
+                className="mt-2 w-full max-w-xs rounded-lg object-cover ring-1 ring-fg/10"
+              />
+              <p className="mt-2 text-xs text-faint">
+                测试图已存入媒体库并标记为未使用，可在「媒体库」里清理。
+              </p>
+            </div>
+          )}
+          {imageTest && !imageTest.ok && (
+            <p className="rounded-xl border border-danger/30 bg-danger/5 p-3 text-xs leading-relaxed text-danger">
+              {imageTest.message}
+            </p>
+          )}
+
           <Select
             label="生图服务商"
             value={form.imageProvider}

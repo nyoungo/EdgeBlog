@@ -46,6 +46,8 @@ function timeoutForPath(path: string): number {
   if (path.startsWith('/wechat/posts/') && path.endsWith('/draft')) return 130_000;
   // AI 生成的单次请求上限由「AI 设置」控制（默认 5 分钟）。
   if (path === '/ai/generate' || path === '/ai/chat') return 330_000;
+  // 生图测试：服务端按「生图超时」配置（最多 600 秒）自行收尾，前端只做兜底。
+  if (path === '/ai/test-image') return 630_000;
   // 手动执行定时任务：正文 6 分钟 + 封面 3 分钟 + 推送。
   if (/^\/automation\/\d+\/run$/.test(path)) return 660_000;
   return DEFAULT_TIMEOUT_MS;

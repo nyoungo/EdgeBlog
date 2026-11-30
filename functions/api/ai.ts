@@ -16,6 +16,7 @@ import {
 import { runAiAgent } from '../lib/ai-agent';
 import type { AppEnv } from '../lib/env';
 import { AppError } from '../lib/errors';
+import { generateImageToMedia } from '../lib/image-gen';
 import { hit } from '../lib/rate-limit';
 import { ok } from '../lib/response';
 import { parseJson } from '../lib/validate';
@@ -168,6 +169,47 @@ aiRoutes.post('/generate', async (c) => {
       ? await aiChatStream(c.env, messages)
       : await chatComplete(c.env, messages);
   return ok(c, { text, mode: body.mode });
+});
+
+/* ------------------------------------------------------------- 生图测试 */
+
+const testImageSchema = z.object({
+  /** 留空用内置的固定画面，便于对比不同服务商的表现。 */
+  prompt: z.string().trim().max(500).optional(),
+  /** 覆盖输出尺寸；留空用「生图 API」里配置的值。 */
+  size: z.string().trim().max(32).optional(),
+});
+
+/**
+ * 验证「生图 API」配置：按已保存的设置真实生成一张图。
+ *
+ * 走 `generateImageToMedia()` 的完整链路（含格式与体积校验），这样测通了就代表
+ * 定时任务真能用；产出的图存进媒体库并标记为未使用，可在媒体库批量清理。
+ *
+ * 为什么不直接回传 base64：免费版每个请求只有 10ms CPU，把 1MB 图片编码成
+ * data URL 很容易顶穿并返回 Error 1102，测试反而看起来像「配置坏了」。
+ */
+aiRoutes.post('/test-image', async (c) => {
+  await limitUpstream(c, 'test-image', 10, 300);
+  const body = await parseJson(c, testImageSchema);
+
+  const started = Date.now();
+  // 测试不重试：失败要立刻暴露真实原因，而不是再等一轮超时。
+  const image = await generateImageToMedia(
+    c.env,
+    body.prompt || '一只橘猫趴在窗台上晒太阳，午后暖光，写实摄影风格',
+    { size: body.size, filename: 'image-api-test', retries: 0 },
+  );
+
+  return ok(c, {
+    url: image.url,
+    provider: image.provider,
+    model: image.model,
+    width: image.width,
+    height: image.height,
+    size: image.size,
+    durationMs: Date.now() - started,
+  });
 });
 
 /* ------------------------------------------------------------- chat agent */

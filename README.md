@@ -306,7 +306,7 @@ AI 功能默认关闭，不会迁移或覆盖已有配置。后台「AI 设置�
 - **Cloudflare Workers AI（默认）**：通过 `wrangler.jsonc` 中的 `"ai": { "binding": "AI" }` 直接调用，无需 API Key。默认模型 `@cf/meta/llama-3.3-70b-instruct-fp8-fast`，可在设置页手动输入或拉取其他文本生成模型。
 - **OpenAI / DeepSeek / 自定义 OpenAI 兼容接口**：保存 API Key 后自动拉取模型列表，可配置 Base URL、温度、最大 Tokens、请求超时与提示词。已有配置会继续按原样工作。
 - **请求超时**：单次 AI 请求的最长等待时间，默认 300 秒（5 分钟），可调 10–900 秒。Workers AI 的非流式请求另有约 120 秒硬上限，长文写作走流式，不受该上限影响。
-- **生图 API（独立配置）**：文本模型与生图服务分开设置，可一边用 DeepSeek 写作、一边用别家文生图。支持 Workers AI（`flux-1-schnell`，无需 Key）与任意 OpenAI 兼容的 `/images/generations` 接口（Base URL、API Key、模型、尺寸、超时均可配）。默认关闭；开启后 AI 助手的 `generate_image` / `generate_cover` 与定时发文封面都会优先走这里，生成结果直接写入媒体库。
+- **生图 API（独立配置）**：文本模型与生图服务分开设置，可一边用 DeepSeek 写作、一边用别家文生图。支持 Workers AI（`flux-1-schnell`，无需 Key）与任意 OpenAI 兼容的 `/images/generations` 接口（Base URL、API Key、模型、尺寸、超时均可配）。默认关闭；开启后 AI 助手的 `generate_image` / `generate_cover` 与定时发文封面都会优先走这里，生成结果直接写入媒体库。配置页有「测试生图」按钮：按已保存的配置真实生成一张图并预览，失败直接给出上游原因。
 
 开启后：
 
