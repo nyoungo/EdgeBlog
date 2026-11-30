@@ -33,6 +33,10 @@ const PROVIDER_BASE: Record<AiSettings['provider'], string> = {
 export const AI_TIMEOUT_MIN_MS = 10_000;
 export const AI_TIMEOUT_MAX_MS = 900_000;
 
+/** 生图比文本慢，但也不该无限等；范围比文本更收敛。 */
+export const AI_IMAGE_TIMEOUT_MIN_MS = 10_000;
+export const AI_IMAGE_TIMEOUT_MAX_MS = 600_000;
+
 /** 模型目录这类元数据接口与生成无关，单独给短上限。 */
 const MODELS_TIMEOUT_MS = 20_000;
 
@@ -104,6 +108,12 @@ function provider(value: unknown): AiSettings['provider'] {
     : AI_DEFAULTS.provider;
 }
 
+function imageProvider(value: unknown): AiSettings['imageProvider'] {
+  return value === 'openai' || value === 'custom' || value === 'cloudflare'
+    ? value
+    : AI_DEFAULTS.imageProvider;
+}
+
 /** Coerce a stored/patched object into a complete AiSettings record. */
 function normalize(value: unknown): AiSettings {
   const src = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
@@ -122,6 +132,19 @@ function normalize(value: unknown): AiSettings {
     ),
     excerptPrompt: str(src['excerptPrompt'], AI_DEFAULTS.excerptPrompt),
     contentPrompt: str(src['contentPrompt'], AI_DEFAULTS.contentPrompt),
+    imageEnabled: bool(src['imageEnabled'], AI_DEFAULTS.imageEnabled),
+    imageProvider: imageProvider(src['imageProvider']),
+    imageBaseUrl: str(src['imageBaseUrl'], AI_DEFAULTS.imageBaseUrl).trim(),
+    imageApiKey: str(src['imageApiKey'], AI_DEFAULTS.imageApiKey).trim(),
+    imageModel: str(src['imageModel'], AI_DEFAULTS.imageModel).trim(),
+    imageSize: str(src['imageSize'], AI_DEFAULTS.imageSize).trim(),
+    imageTimeoutMs: Math.min(
+      AI_IMAGE_TIMEOUT_MAX_MS,
+      Math.max(
+        AI_IMAGE_TIMEOUT_MIN_MS,
+        Math.round(num(src['imageTimeoutMs'], AI_DEFAULTS.imageTimeoutMs)),
+      ),
+    ),
   };
 }
 
@@ -151,6 +174,7 @@ export async function writeAiSettings(env: Env, patch: Partial<AiSettings>): Pro
   }
   const next = normalize({ ...(typeof current === 'object' && current !== null ? current : {}), ...patch });
   next.baseUrl = normalizeAiBaseUrl(env, next.baseUrl);
+  next.imageBaseUrl = normalizeAiBaseUrl(env, next.imageBaseUrl);
   await env.DB.prepare(
     `INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, datetime('now'))
      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`,
@@ -172,6 +196,18 @@ export function aiProviderReady(env: Env, ai: AiSettings): boolean {
   if (!ai.enabled || !ai.model.trim()) return false;
   if (ai.provider === 'cloudflare') return aiBindingAvailable(env);
   return ai.apiKey.trim().length > 0;
+}
+
+/**
+ * 生图是否可用：必须单独开启，并且对应通道已配置。
+ *
+ * 刻意不看 `ai.enabled`：生图是独立能力，定时任务的封面也可能用它，
+ * 不该被「后台助手关闭」牵连。
+ */
+export function aiImageReady(env: Env, ai: AiSettings): boolean {
+  if (!ai.imageEnabled || !ai.imageModel.trim()) return false;
+  if (ai.imageProvider === 'cloudflare') return aiBindingAvailable(env);
+  return ai.imageApiKey.trim().length > 0;
 }
 
 /* ---------------------------------------------------------------- messages */

@@ -11,8 +11,9 @@
  */
 import type { AutomationTask } from '@shared/types';
 import type { Env } from './env';
-import { aiChatComplete, type ChatMessage } from './ai';
+import { aiChatComplete, aiImageReady, readAiSettings, type ChatMessage } from './ai';
 import { AppError } from './errors';
+import { generateImageToMedia } from './image-gen';
 import { ingestRemoteImage, loadImageSource, storeImageInMedia } from './media-ingest';
 import { EXT_BY_MIME, IMAGE_MAX_SIZE, isVideoMime, sniffImageMime } from './media-file';
 
@@ -42,9 +43,22 @@ async function storeGeneratedImage(
  * 返回 null(封面是可选产物,不应因此让整篇文章生成失败)。
  */
 export async function generateCoverImage(env: Env, prompt: string): Promise<string | null> {
-  if (!env.AI || typeof env.AI.run !== 'function') return null;
   const clean = prompt.trim().slice(0, 2048);
   if (!clean) return null;
+
+  // 配了独立的「生图 API」就优先用它（可以是 Cloudflare 之外的服务商），
+  // 失败再回退到内置 flux；封面是可选产物，任何一步失败都不抛错。
+  const ai = await readAiSettings(env);
+  if (aiImageReady(env, ai)) {
+    try {
+      const stored = await generateImageToMedia(env, clean, { filename: 'cover' });
+      return stored.url;
+    } catch (err) {
+      console.error('[automation] 配置的生图 API 失败，回退内置 flux', err);
+    }
+  }
+
+  if (!env.AI || typeof env.AI.run !== 'function') return null;
 
   let imageBase64 = '';
   try {

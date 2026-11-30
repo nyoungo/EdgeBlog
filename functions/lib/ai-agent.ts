@@ -49,6 +49,7 @@ import {
   storeImageInMedia,
 } from './media-ingest';
 import { generateCoverImage } from './cover';
+import { generateImageToMedia } from './image-gen';
 import { compressImage, prepareImageForUpload } from './image-codec';
 import { formatBytes } from './image-process';
 import { isAbortError, withTimeout } from './deadline';
@@ -509,6 +510,12 @@ const setThumbnailSchema = z.object({
 
 const generateCoverSchema = z.object({
   prompt: z.string().trim().min(1).max(2000),
+});
+
+const generateImageSchema = z.object({
+  prompt: z.string().trim().min(1).max(2000),
+  size: z.string().trim().max(40).optional(),
+  filename: z.string().trim().max(120).optional(),
 });
 
 const countCharsSchema = z
@@ -1093,7 +1100,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       function: {
         name: 'generate_cover',
         description:
-          '用 Workers AI 根据文字描述生成一张封面插图并存入媒体库,返回图片地址。适合文章缺封面时快速配图。',
+          '根据文字描述生成一张封面插图并存入媒体库,返回图片地址。优先使用后台配置的生图 API,未配置时用 Workers AI 内置模型。适合文章缺封面时快速配图。',
         parameters: {
           type: 'object',
           properties: {
@@ -1110,9 +1117,57 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
     async ({ env }, args) => {
       const url = await generateCoverImage(env, args.prompt);
       if (!url) {
-        throw AppError.upstream('封面生成失败,请确认已绑定 Workers AI,或换一个描述再试');
+        throw AppError.upstream('封面生成失败,请确认已配置生图 API 或绑定 Workers AI,或换一个描述再试');
       }
       return { summary: `已生成封面 ${url}`, data: { url } };
+    },
+  ),
+
+  generate_image: makeTool(
+    {
+      type: 'function',
+      function: {
+        name: 'generate_image',
+        description:
+          '调用后台「AI 设置 → 生图 API」生成一张图片并存入本站媒体库,返回图片地址与媒体 id。文生图、正文配图、封面都可用;尺寸可传 1024x1024、1536x1024 这类值,留空由服务商决定。',
+        parameters: {
+          type: 'object',
+          properties: {
+            prompt: {
+              type: 'string',
+              description: '画面描述,尽量具体:主体、风格、构图、配色、光线。',
+            },
+            size: {
+              type: 'string',
+              description: '可选尺寸,形如 1024x1024 或 1536x1024;留空用后台默认值。',
+            },
+            filename: { type: 'string', description: '可选文件名,用于生成可读的存储路径。' },
+          },
+          required: ['prompt'],
+        },
+      },
+    },
+    generateImageSchema,
+    async ({ env }, args) => {
+      const image = await generateImageToMedia(env, args.prompt, {
+        size: args.size,
+        filename: args.filename,
+      });
+      const dims = image.width && image.height ? `${image.width}×${image.height}` : '尺寸未知';
+      return {
+        summary: `已生成图片（${image.model}，${dims}，${formatBytes(image.size)}）`,
+        data: {
+          id: image.id,
+          url: image.url,
+          mime: image.mime,
+          size: image.size,
+          width: image.width,
+          height: image.height,
+          model: image.model,
+          provider: image.provider,
+          revisedPrompt: image.revisedPrompt,
+        },
+      };
     },
   ),
 
@@ -1643,7 +1698,7 @@ function buildSystemPrompt(context?: AiChatContext): string {
   if (context?.postId) lines.push(`当前正在编辑的文章 id：${context.postId}`);
   lines.push(
     '',
-    '你可以调用工具:查询/创建/修改/删除文章,查询标签,查询媒体库,从 URL 上传图片或视频,给视频设置封面,用 Workers AI 生成封面图,统计文章字符数,把图片压到指定体积/宽度后入库,转换图片格式,替换文章里的图片地址,查询和审核评论,查看统计和站点信息,联网搜索,读取指定网页的正文。',
+    '你可以调用工具:查询/创建/修改/删除文章,查询标签,查询媒体库,从 URL 上传图片或视频,给视频设置封面,用生图 API 生成图片或封面(generate_image / generate_cover),统计文章字符数,把图片压到指定体积/宽度后入库,转换图片格式,替换文章里的图片地址,查询和审核评论,查看统计和站点信息,联网搜索,读取指定网页的正文。',
     '',
     '规则：',
     '1. 需要执行操作时优先调用工具，不要只在回复里描述操作。',
@@ -1659,6 +1714,7 @@ function buildSystemPrompt(context?: AiChatContext): string {
     '11. 用户给出网页链接并希望你参考/改写时，用 fetch_web_page 读取正文；改写要保持原意，不要凭空补充事实，并在回复里注明来源链接。同一个链接不要重复抓取。',
     '12. 读取网页失败（登录墙、纯脚本渲染、非网页资源）时如实说明原因，不要猜造页面内容；搜索无结果时也如实说明，不要编造结果。',
     '13. 图片要满足公众号限制（jpg/png、单张 < 1MB、宽度 ≤ 1440）时，直接用 compress_image_from_url 传图片原始地址，一步完成压缩入库；不要先用 upload_media_from_url 传原图再压缩替换。',
+    '14. 需要凭空创作图片（配图、封面、插画）时用 generate_image；用户没要求就不要批量生图，一次只生成必要数量，避免浪费额度。',
   );
   return lines.join('\n');
 }
@@ -1768,6 +1824,7 @@ export interface AgentLoopResult extends AiChatResult {
 const COVER_IMAGE_TOOLS = new Set([
   'upload_media_from_url',
   'generate_cover',
+  'generate_image',
   'compress_image_from_url',
   'convert_image_format',
 ]);

@@ -600,6 +600,16 @@ export interface MusicSettings {
 
 export type AiProvider = 'cloudflare' | 'openai' | 'deepseek' | 'custom';
 
+/**
+ * 生图服务商。
+ *
+ *   * `cloudflare` —— Workers AI 绑定（flux-1-schnell），无需 Key；
+ *   * `openai` / `custom` —— OpenAI 兼容的 `/images/generations` 接口。
+ *
+ * 生图与文本对话分开配置：常见搭配是文本用 DeepSeek、图片用另一家的生图服务。
+ */
+export type AiImageProvider = 'cloudflare' | 'openai' | 'custom';
+
 /** Request kind for the AI helper: a short excerpt, or a full Markdown article. */
 export type AiGenerateMode = 'excerpt' | 'content';
 
@@ -618,13 +628,30 @@ export interface AiSettings {
   timeoutMs: number;
   excerptPrompt: string;
   contentPrompt: string;
+
+  /* ---------------------------------------------------------------- 生图 */
+  /** 是否启用生图（独立开关，避免误调用产生费用）。 */
+  imageEnabled: boolean;
+  imageProvider: AiImageProvider;
+  /** 生图接口地址；`openai` 留空用官方地址，`custom` 必填。 */
+  imageBaseUrl: string;
+  /** 生图 API Key（仅存服务端）。 */
+  imageApiKey: string;
+  /** 生图模型，例如 `gpt-image-1` 或 `@cf/black-forest-labs/flux-1-schnell`。 */
+  imageModel: string;
+  /** 输出尺寸，形如 `1024x1024`；留空由接口决定。 */
+  imageSize: string;
+  /** 单次生图的最长等待时间（毫秒）。 */
+  imageTimeoutMs: number;
 }
 
 /** AI settings safe to hand back to the admin UI (secrets replaced by flags). */
-export type AiSettingsView = Omit<AiSettings, 'apiKey' | 'monidApiKey'> & {
+export type AiSettingsView = Omit<AiSettings, 'apiKey' | 'monidApiKey' | 'imageApiKey'> & {
   hasApiKey: boolean;
   /** Monid 搜索网关是否已配置 API Key。 */
   hasMonidApiKey: boolean;
+  /** 生图 API 是否已配置 Key。 */
+  hasImageApiKey: boolean;
   /** Workers AI binding (`env.AI`) is present in this deployment. */
   bindingAvailable: boolean;
   /** Feature is enabled AND the selected provider is actually usable. */

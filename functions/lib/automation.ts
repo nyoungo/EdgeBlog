@@ -223,7 +223,7 @@ const COVER_AGENT_SYSTEM_PROMPT = [
   '可用手段:',
   '1. 用 web_search 搜索合适的配图(例如「<主题> 高清大图 / 壁纸 / 摄影作品」),必要时用 fetch_web_page 打开候选页面确认图片直链;',
   '2. 用 upload_media_from_url 把选中的图片下载入库(必须是图片的 http/https 直链);',
-  '3. 也可以用 generate_cover 直接生成一张封面。',
+  '3. 也可以直接用 generate_cover 或 generate_image 生成一张封面。',
   '',
   '约束:',
   '- 只需产出 1 张横版封面;不要创建、修改或删除任何文章、评论或其他数据;',

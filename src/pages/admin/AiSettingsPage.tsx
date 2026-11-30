@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AiSettingsView, AiProvider } from '@shared/types';
+import type { AiImageProvider, AiSettingsView, AiProvider } from '@shared/types';
 import { AI_DEFAULTS } from '@shared/settings-defaults';
 import { api } from '../../lib/api';
 import { useDocumentTitle } from '../../hooks';
@@ -25,9 +25,36 @@ const PROVIDERS: Array<{ value: AiProvider; label: string; baseUrl: string; mode
   { value: 'custom', label: '自定义（OpenAI 兼容）', baseUrl: '', model: '' },
 ];
 
+/** 生图服务商与文本服务商独立选择，常见搭配是「文本 DeepSeek + 生图别家」。 */
+const IMAGE_PROVIDERS: Array<{
+  value: AiImageProvider;
+  label: string;
+  baseUrl: string;
+  model: string;
+}> = [
+  {
+    value: 'cloudflare',
+    label: 'Cloudflare Workers AI（flux，内置，推荐）',
+    baseUrl: '',
+    model: '@cf/black-forest-labs/flux-1-schnell',
+  },
+  {
+    value: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-image-1',
+  },
+  {
+    value: 'custom',
+    label: '自定义（OpenAI 兼容 /images/generations）',
+    baseUrl: '',
+    model: '',
+  },
+];
+
 type FormState = Omit<
   AiSettingsView,
-  'hasApiKey' | 'hasMonidApiKey' | 'bindingAvailable' | 'ready'
+  'hasApiKey' | 'hasMonidApiKey' | 'hasImageApiKey' | 'bindingAvailable' | 'ready'
 >;
 
 function toForm(view: AiSettingsView): FormState {
@@ -35,6 +62,7 @@ function toForm(view: AiSettingsView): FormState {
   const {
     hasApiKey: _hasApiKey,
     hasMonidApiKey: _hasMonidApiKey,
+    hasImageApiKey: _hasImageApiKey,
     bindingAvailable: _bindingAvailable,
     ready: _ready,
     ...rest
@@ -46,9 +74,11 @@ function toForm(view: AiSettingsView): FormState {
 function defaultsForm(flags: {
   hasApiKey: boolean;
   hasMonidApiKey: boolean;
+  hasImageApiKey: boolean;
   bindingAvailable: boolean;
 }): FormState {
-  const { apiKey: _apiKey, monidApiKey: _monidApiKey, ...rest } = AI_DEFAULTS;
+  const { apiKey: _apiKey, monidApiKey: _monidApiKey, imageApiKey: _imageApiKey, ...rest } =
+    AI_DEFAULTS;
   return toForm({ ...rest, ...flags, ready: false });
 }
 
@@ -57,15 +87,23 @@ export function AiSettingsPage() {
   const { success, error: toastError } = useToast();
 
   const [form, setForm] = useState<FormState>(() =>
-    defaultsForm({ hasApiKey: false, hasMonidApiKey: false, bindingAvailable: false }),
+    defaultsForm({
+      hasApiKey: false,
+      hasMonidApiKey: false,
+      hasImageApiKey: false,
+      bindingAvailable: false,
+    }),
   );
   const [hasApiKey, setHasApiKey] = useState(false);
   const [hasMonidApiKey, setHasMonidApiKey] = useState(false);
+  const [hasImageApiKey, setHasImageApiKey] = useState(false);
   const [bindingAvailable, setBindingAvailable] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
   const [monidKey, setMonidKey] = useState('');
   const [clearMonidKey, setClearMonidKey] = useState(false);
+  const [imageKey, setImageKey] = useState('');
+  const [clearImageKey, setClearImageKey] = useState(false);
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -84,6 +122,7 @@ export function AiSettingsPage() {
         setForm(toForm(data));
         setHasApiKey(data.hasApiKey);
         setHasMonidApiKey(data.hasMonidApiKey);
+        setHasImageApiKey(data.hasImageApiKey);
         setBindingAvailable(data.bindingAvailable);
       } catch (err) {
         if (!cancelled) toastError(err instanceof Error ? err.message : '加载 AI 设置失败');
@@ -103,6 +142,9 @@ export function AiSettingsPage() {
   const keyConfigured = hasApiKey && !clearKey;
   const monidKeyConfigured = hasMonidApiKey && !clearMonidKey;
   const providerUsable = isCloudflare ? bindingAvailable : keyConfigured;
+  const isImageCloudflare = form.imageProvider === 'cloudflare';
+  const imageKeyConfigured = hasImageApiKey && !clearImageKey;
+  const imageUsable = isImageCloudflare ? bindingAvailable : imageKeyConfigured;
 
   const fetchModels = async (silent = false) => {
     setModelsLoading(true);
@@ -147,15 +189,20 @@ export function AiSettingsPage() {
       else if (apiKey.trim() !== '') patch['apiKey'] = apiKey.trim();
       if (clearMonidKey) patch['clearMonidApiKey'] = true;
       else if (monidKey.trim() !== '') patch['monidApiKey'] = monidKey.trim();
+      if (clearImageKey) patch['clearImageApiKey'] = true;
+      else if (imageKey.trim() !== '') patch['imageApiKey'] = imageKey.trim();
       const { data } = await api.patch<AiSettingsView>('/ai/settings', patch);
       setForm(toForm(data));
       setHasApiKey(data.hasApiKey);
       setHasMonidApiKey(data.hasMonidApiKey);
+      setHasImageApiKey(data.hasImageApiKey);
       setBindingAvailable(data.bindingAvailable);
       setApiKey('');
       setClearKey(false);
       setMonidKey('');
       setClearMonidKey(false);
+      setImageKey('');
+      setClearImageKey(false);
       success('AI 设置已保存');
       window.dispatchEvent(new Event('edgeblog:ai-settings-changed'));
       if (data.ready) void fetchModels(true);
@@ -167,8 +214,18 @@ export function AiSettingsPage() {
   };
 
   const restoreDefaults = () => {
-    setForm(defaultsForm({ hasApiKey, hasMonidApiKey, bindingAvailable }));
+    setForm(defaultsForm({ hasApiKey, hasMonidApiKey, hasImageApiKey, bindingAvailable }));
     success('已载入默认值，别忘了保存');
+  };
+
+  const applyImageProvider = (value: AiImageProvider) => {
+    const preset = IMAGE_PROVIDERS.find((p) => p.value === value);
+    setForm((prev) => ({
+      ...prev,
+      imageProvider: value,
+      imageBaseUrl: preset ? preset.baseUrl : prev.imageBaseUrl,
+      imageModel: preset && preset.model ? preset.model : prev.imageModel,
+    }));
   };
 
   const testConnection = async () => {
@@ -383,6 +440,127 @@ export function AiSettingsPage() {
             )}
           </Section>
         )}
+
+        <Section
+          title="生图 API"
+          description="独立于文本模型；开启后后台助手可调用 generate_image 生成配图 / 封面"
+          icon="image"
+        >
+          <Switch
+            checked={form.imageEnabled}
+            onChange={(v) => set('imageEnabled', v)}
+            label="启用生图"
+            description="关闭时 agent 不会调用生图工具，也不会产生生图费用"
+          />
+          <Select
+            label="生图服务商"
+            value={form.imageProvider}
+            onChange={(e) => applyImageProvider(e.target.value as AiImageProvider)}
+          >
+            {IMAGE_PROVIDERS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+
+          {isImageCloudflare ? (
+            <div
+              className={cn(
+                'rounded-xl border p-3 text-xs leading-relaxed',
+                bindingAvailable
+                  ? 'border-brand/30 bg-brand/5 text-muted'
+                  : 'border-danger/30 bg-danger/5 text-danger',
+              )}
+            >
+              {bindingAvailable
+                ? '使用已绑定的 Workers AI（默认模型 flux-1-schnell），无需单独的 API Key。'
+                : '未检测到 Workers AI 绑定，无法使用 Cloudflare 生图；可改用 OpenAI 兼容接口。'}
+            </div>
+          ) : (
+            <>
+              <Input
+                label="接口地址（Base URL）"
+                value={form.imageBaseUrl}
+                onChange={(e) => set('imageBaseUrl', e.target.value)}
+                placeholder={form.imageProvider === 'openai' ? '留空使用官方地址' : 'https://your-provider/v1'}
+                hint="会自动拼接 /images/generations；直接填到该路径也支持"
+              />
+              <Input
+                label="生图 API Key"
+                type="password"
+                value={imageKey}
+                onChange={(e) => {
+                  setImageKey(e.target.value);
+                  if (e.target.value) setClearImageKey(false);
+                }}
+                placeholder={imageKeyConfigured ? '留空表示保持不变' : '粘贴生图服务的 API Key'}
+                autoComplete="off"
+                disabled={clearImageKey}
+              />
+              {hasImageApiKey && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-muted">
+                    {clearImageKey ? '保存后将清除已存的生图 Key' : '已保存一个生图 Key'}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setClearImageKey((v) => !v);
+                      setImageKey('');
+                    }}
+                  >
+                    {clearImageKey ? '取消清除' : '清除'}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+
+          <Input
+            label="生图模型"
+            value={form.imageModel}
+            onChange={(e) => set('imageModel', e.target.value)}
+            placeholder={
+              isImageCloudflare
+                ? '@cf/black-forest-labs/flux-1-schnell'
+                : 'gpt-image-1 / dall-e-3 / 服务商模型 ID'
+            }
+            hint={
+              isImageCloudflare
+                ? 'Workers AI 文生图模型，留空则生图不可用'
+                : '需与服务商的 /images/generations 接口兼容'
+            }
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="输出尺寸"
+              value={form.imageSize}
+              onChange={(e) => set('imageSize', e.target.value)}
+              placeholder="留空由服务商决定"
+              hint="形如 1024x1024 或 1536x1024"
+            />
+            <Input
+              label="生图超时（秒）"
+              type="number"
+              min={10}
+              max={600}
+              step={10}
+              value={String(Math.round(form.imageTimeoutMs / 1000))}
+              onChange={(e) => set('imageTimeoutMs', Math.round(Number(e.target.value) * 1000))}
+              hint="默认 120 秒"
+            />
+          </div>
+          {form.imageEnabled && !imageUsable && (
+            <p className="text-xs text-danger">
+              {isImageCloudflare
+                ? '缺少 Workers AI 绑定，生图暂不可用'
+                : '尚未配置生图 API Key，生图暂不可用'}
+            </p>
+          )}
+        </Section>
 
         <Section
           title="联网搜索"

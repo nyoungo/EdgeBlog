@@ -35,11 +35,12 @@ async function limitUpstream(c: Context<AppEnv>, bucket: string, limit: number, 
 }
 
 function view(env: AppEnv['Bindings'], settings: AiSettings): AiSettingsView {
-  const { apiKey, monidApiKey, ...rest } = settings;
+  const { apiKey, monidApiKey, imageApiKey, ...rest } = settings;
   return {
     ...rest,
     hasApiKey: apiKey.length > 0,
     hasMonidApiKey: monidApiKey.length > 0,
+    hasImageApiKey: imageApiKey.length > 0,
     bindingAvailable: aiBindingAvailable(env),
     ready: aiProviderReady(env, settings),
   };
@@ -70,6 +71,14 @@ const patchSchema = z
     timeoutMs: z.number().int().min(10_000).max(900_000),
     excerptPrompt: z.string().max(4000),
     contentPrompt: z.string().max(8000),
+    imageEnabled: z.boolean(),
+    imageProvider: z.enum(['cloudflare', 'openai', 'custom']),
+    imageBaseUrl: z.string().trim().max(300),
+    imageApiKey: z.string().max(400),
+    clearImageApiKey: z.boolean(),
+    imageModel: z.string().trim().max(160),
+    imageSize: z.string().trim().max(40),
+    imageTimeoutMs: z.number().int().min(10_000).max(600_000),
   })
   .deepPartial();
 
@@ -82,12 +91,22 @@ aiRoutes.get('/settings', async (c) => {
 
 /** Admin: patch the AI config. An empty `apiKey` keeps the stored one. */
 aiRoutes.patch('/settings', async (c) => {
-  const { clearApiKey, apiKey, clearMonidApiKey, monidApiKey, ...rest } = await parseJson(c, patchSchema);
+  const {
+    clearApiKey,
+    apiKey,
+    clearMonidApiKey,
+    monidApiKey,
+    clearImageApiKey,
+    imageApiKey,
+    ...rest
+  } = await parseJson(c, patchSchema);
   const patch: Partial<AiSettings> = { ...rest };
   if (clearApiKey) patch.apiKey = '';
   else if (apiKey !== undefined && apiKey.trim() !== '') patch.apiKey = apiKey.trim();
   if (clearMonidApiKey) patch.monidApiKey = '';
   else if (monidApiKey !== undefined && monidApiKey.trim() !== '') patch.monidApiKey = monidApiKey.trim();
+  if (clearImageApiKey) patch.imageApiKey = '';
+  else if (imageApiKey !== undefined && imageApiKey.trim() !== '') patch.imageApiKey = imageApiKey.trim();
   const saved = await writeAiSettings(c.env, patch);
   const resolved = await resolveStoredModel(c.env, saved);
   // 保存时纠正历史 UUID 值，避免坏数据一直留在设置里。
