@@ -40,9 +40,15 @@ export function charStats(markdown: string): CharStats {
   };
 }
 
-/** Count "words": each CJK char counts as one, latin runs count as one each. */
+/**
+ * Count "words": each CJK char counts as one, latin runs count as one each.
+ *
+ * 围栏代码块、行内代码与表格里的文字同样算正文：质量标准（定时发文的「质检」下限）
+ * 与文章字数都走这个口径。早先这里复用 `stripMarkdown`，会把代码块整段丢掉，
+ * 于是「图片提示词」这类正文主体就是一个代码块的任务会被判成「只有 21 字」。
+ */
 export function countWords(markdown: string): number {
-  const plain = stripMarkdown(markdown);
+  const plain = flattenMarkdown(markdown, true);
   const cjk = plain.match(CJK)?.length ?? 0;
   const latin = plain.replace(CJK, ' ').match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g)?.length ?? 0;
   return cjk + latin;
@@ -50,20 +56,39 @@ export function countWords(markdown: string): number {
 
 /** Strip Markdown syntax down to plain text (for excerpts, meta descriptions). */
 export function stripMarkdown(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' ') // fenced code
-    .replace(/~~~[\s\S]*?~~~/g, ' ')
-    .replace(/`[^`]*`/g, ' ') // inline code
+  return flattenMarkdown(markdown, false);
+}
+
+/**
+ * 抹掉 Markdown 标记，得到可直接计数的纯文本。
+ *
+ * `keepBlocks` 为真时保留代码块与表格内容（字数统计），为假时整段丢弃
+ * （摘要、meta 描述只需要自然语言，混进代码或表格会很难看）。
+ */
+function flattenMarkdown(markdown: string, keepBlocks: boolean): string {
+  let text: string;
+  if (keepBlocks) {
+    // 去掉围栏行本身，保留围栏里的内容。
+    text = markdown.replace(/^[ \t]*(?:```|~~~)[^\n]*$/gm, ' ');
+  } else {
+    text = markdown
+      .replace(/```[\s\S]*?```/g, ' ') // fenced code
+      .replace(/~~~[\s\S]*?~~~/g, ' ')
+      .replace(/`[^`]*`/g, ' '); // inline code
+  }
+
+  text = text
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // images
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // links -> text
     .replace(/^\s{0,3}#{1,6}\s+/gm, '') // headings
     .replace(/^\s{0,3}>+\s?/gm, '') // blockquotes
     .replace(/[*_~]{1,3}([^*_~]+)[*_~]{1,3}/g, '$1') // emphasis
     .replace(/^\s*[-*+]\s+/gm, '') // list markers
-    .replace(/^\s*\d+\.\s+/gm, '')
-    .replace(/^\s*\|.*\|\s*$/gm, ' ') // tables
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/^\s*\d+\.\s+/gm, '');
+
+  if (!keepBlocks) text = text.replace(/^\s*\|.*\|\s*$/gm, ' '); // tables
+
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /** Take the first N characters of a plain-text string, on a word/sentence boundary. */
