@@ -771,3 +771,27 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
 
 `wrangler dev` 才会加载 D1/R2/KV/AI 绑定与定时器；`vite dev` 不会，AI 与定时接口
 在纯 Vite 下不可用。测试定时器：`npx wrangler dev --test-scheduled` 后请求 `/__scheduled`。
+
+## 本地环境
+
+### `git push` 走本机代理 127.0.0.1:7897
+
+这台机器直连 `github.com:443` 会随机在 TLS 握手阶段被重置，表现为
+`curl 56 Recv failure: Connection was reset` / `send-pack: unexpected disconnect`
+或 `Failed to connect to github.com:443`，但 `Test-NetConnection github.com -Port 443`
+又可能返回 True（TCP 通、握手被打断），所以别据此判断「网络没通」。
+
+**配置**（只作用于 GitHub，不污染其它域名的 http 请求）：
+
+```bash
+git config --global http.https://github.com.proxy http://127.0.0.1:7897
+```
+
+代理客户端（Clash 等）未启动时端口 7897 不监听，push 会直接连接失败；这时先确认
+`Test-NetConnection 127.0.0.1 -Port 7897` 为 True 再重试。
+
+> PowerShell 下 `git push` 把进度写到 stderr，`2>&1` 会被 `NativeCommandError`
+> 包成一条 error 记录——看到「Exit code: 1」不代表推送失败，要看输出里有没有
+> `<old>..<new>  main -> main`，或用 `git rev-parse refs/remotes/origin/main` 与
+> `git ls-remote origin main` 对比确认。
+
