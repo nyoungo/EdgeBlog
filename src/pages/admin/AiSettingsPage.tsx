@@ -271,15 +271,15 @@ export function AiSettingsPage() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Section
-          title="启用与连通性"
-          description="关闭后，文章编辑器和后台浮动助手都不会出现 AI 入口"
+          title="文本生成API"
+          description="默认内置 Workers AI；其他服务需兼容 /chat/completions 接口"
           icon="sparkles"
         >
           <Switch
             checked={form.enabled}
             onChange={(v) => set('enabled', v)}
             label="启用 AI 辅助"
-            description="允许生成摘要 / 正文，并开启后台 AI 助手"
+            description="关闭后，文章编辑器和后台浮动助手都不会出现 AI 入口"
           />
           <div className="flex items-center gap-2">
             <Button
@@ -307,13 +307,8 @@ export function AiSettingsPage() {
               {testResult}
             </div>
           )}
-        </Section>
 
-        <Section
-          title="服务商与生成参数"
-          description="默认内置 Workers AI；其他服务需兼容 /chat/completions 接口"
-          icon="globe"
-        >
+          <div className="border-t border-border/40" />
           <Select label="服务商" value={form.provider} onChange={(e) => applyProvider(e.target.value as AiProvider)}>
             {PROVIDERS.map((p) => (
               <option key={p.value} value={p.value}>
