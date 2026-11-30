@@ -290,8 +290,8 @@ describe('generateArticle 流式成文', () => {
       AI: {
         run: async (_model: string, inputs: Record<string, unknown>) => {
           calls.push(inputs);
-          // 第 1 轮没去读链接就"写"了正文:这段必须被丢弃,否则就是凭记忆编的。
-          if (calls.length === 1) {
+          // 前两轮都未调用工具，直接写出的内容必须丢弃；第 3 轮才进入无工具流式成文。
+          if (calls.length < 3) {
             return { choices: [{ message: { content: '# 凭记忆编的\n\n旧正文' } }] };
           }
           return articleSseStream(['# 真实标题\n\n', '真实正文']);
@@ -304,12 +304,15 @@ describe('generateArticle 流式成文', () => {
 
     expect(article.title).toBe('真实标题');
     expect(article.contentMd).toContain('真实正文');
-    // 成文轮必须是非流式之外的另一种请求:stream:true 且不再下发工具
+    // 前两轮可调用取数 / 生图工具；第 3 轮成文必须 stream:true 且收回工具。
     expect(calls[0].stream).toBeUndefined();
-    expect(calls[1].stream).toBe(true);
-    expect(calls[1].tools).toBeUndefined();
+    expect(calls[1].stream).toBeUndefined();
+    expect(calls[2].stream).toBe(true);
+    expect(calls[2].tools).toBeUndefined();
+    const offered = calls[0].tools as Array<{ function: { name: string } }>;
+    expect(offered.map((tool) => tool.function.name)).toContain('generate_image');
     // 并明确告知资料已取完、立即成文
-    const messages = calls[1].messages as Array<{ role: string; content?: string }>;
+    const messages = calls[2].messages as Array<{ role: string; content?: string }>;
     expect(messages[messages.length - 1]?.content).toContain('立即');
   });
 
@@ -328,7 +331,7 @@ describe('generateArticle 流式成文', () => {
       AI: {
         run: async (_model: string, inputs: Record<string, unknown>) => {
           calls.push(inputs);
-          if (calls.length === 1) {
+          if (calls.length < 3) {
             return { choices: [{ message: { content: '# 占位标题\n\n占位正文' } }] };
           }
           return articleSseStream(['# 雨后老街\n\n', '正文']);
