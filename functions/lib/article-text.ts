@@ -113,6 +113,53 @@ export function ensureGeneratedImages(contentMd: string, urls: string[]): string
   return body ? `${body}\n\n${gallery}\n` : `${gallery}\n`;
 }
 
+/** Markdown 图片语法；url 里不允许空白，标题可选。 */
+const MARKDOWN_IMAGE_RE = /!\[([^\]]*)\]\(\s*([^\s)]+)(?:\s+"[^"]*")?\s*\)/g;
+
+/**
+ * 图片地址是否真的能取到：http(s) 绝对地址，或站内根路径（`/media/...`）。
+ *
+ * 模型偶尔会写出 `![配图](generated-image.png)` 这种只有文件名的占位地址，
+ * 前台渲染出来就是 404，公众号推送更会直接失败（「媒体地址不是合法的 URL」）。
+ */
+export function isResolvableImageUrl(url: string): boolean {
+  const value = url.trim();
+  if (!value) return false;
+  if (/^https?:\/\//i.test(value)) return true;
+  return value.startsWith('/') && !value.startsWith('//');
+}
+
+/**
+ * 移除正文里指向不存在资源的图片引用。
+ *
+ * 只处理围栏代码块之外的文本：讲解 Markdown 语法的文章里，代码块中的示例必须
+ * 原样保留。删掉的是那种「本就不可能显示」的地址，返回值里的 `removed` 交给
+ * 调用方写进运行记录，不做静默丢弃。
+ */
+export function stripInvalidImageRefs(contentMd: string): {
+  contentMd: string;
+  removed: string[];
+} {
+  const removed: string[] = [];
+  // 按围栏代码块切开，奇数下标是代码块，原样保留。
+  const parts = contentMd.split(/(```[\s\S]*?```)/g);
+  const cleaned = parts
+    .map((part, index) => {
+      if (index % 2 === 1) return part;
+      return part.replace(MARKDOWN_IMAGE_RE, (match, alt: string, url: string) => {
+        if (isResolvableImageUrl(url)) return match;
+        removed.push(url.trim());
+        return alt.trim();
+      });
+    })
+    .join('');
+  if (removed.length === 0) return { contentMd, removed };
+  return {
+    contentMd: cleaned.replace(/\n{3,}/g, '\n\n').trim(),
+    removed,
+  };
+}
+
 /**
  * 从正文里取图片提示词。
  *

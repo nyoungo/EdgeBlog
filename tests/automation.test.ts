@@ -18,6 +18,7 @@ import {
   resolveAutomationStatus,
   requiresImageGeneration,
   stripImageFailureNotes,
+  stripInvalidImageRefs,
   ensureGeneratedImages,
   extractImagePrompt,
 } from '../functions/lib/automation';
@@ -300,6 +301,31 @@ describe('正文配图兜底', () => {
     expect(extractImagePrompt(body)).toBe(prompt);
     // 太短的代码块不是画面描述
     expect(extractImagePrompt('```\nnpm run build\n```')).toBeNull();
+  });
+
+  it('移除只有文件名、无法访问的图片引用', () => {
+    const body = [
+      '再次生成的效果如下：',
+      '',
+      '![长发女孩](generated-image.png)',
+      '',
+      `![真实配图](/media/uploads/a.png)`,
+      '',
+      `![外链配图](https://cdn.test/b.webp)`,
+    ].join('\n');
+    const result = stripInvalidImageRefs(body);
+    expect(result.removed).toEqual(['generated-image.png']);
+    expect(result.contentMd).not.toContain('generated-image.png');
+    // 站内路径与公网地址原样保留
+    expect(result.contentMd).toContain('/media/uploads/a.png');
+    expect(result.contentMd).toContain('https://cdn.test/b.webp');
+  });
+
+  it('不碰围栏代码块里的图片示例', () => {
+    const body = ['正常段落', '', '```md', '![示例](generated-image.png)', '```'].join('\n');
+    const result = stripInvalidImageRefs(body);
+    expect(result.removed).toEqual([]);
+    expect(result.contentMd).toBe(body);
   });
 });
 

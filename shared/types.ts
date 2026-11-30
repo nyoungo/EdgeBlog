@@ -907,6 +907,8 @@ export interface WechatPushResult {
   /** 封面永久素材 id；newspic 为第一张图片的 media_id。 */
   thumbMediaId: string;
   title: string;
+  /** 推送前剔除的无效图片引用数量（地址不是 http(s)/站内路径）。 */
+  droppedImages?: number;
 }
 
 /* ------------------------------------------------------- ai chat assistant */

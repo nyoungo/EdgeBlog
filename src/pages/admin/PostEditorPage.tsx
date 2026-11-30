@@ -366,6 +366,7 @@ export function PostEditorPage() {
         updated: boolean;
         articleType: WechatArticleType;
         imageCount: number;
+        droppedImages?: number;
         repaired: boolean;
         contentMd?: string;
         coverUrl?: string | null;
@@ -382,11 +383,14 @@ export function PostEditorPage() {
       const skipped = prepared.warnings.length
         ? `；${prepared.warnings.length} 张图片未能在浏览器侧转换`
         : '';
+      const dropped = data.droppedImages
+        ? `；忽略 ${data.droppedImages} 个无效图片地址`
+        : '';
       const unit = data.articleType === 'newspic' ? '张图片' : '张正文图';
       success(
         data.updated
-          ? `已更新公众号草稿（同步 ${data.imageCount} ${unit}${fixed}${skipped}）`
-          : `已推送到公众号草稿（同步 ${data.imageCount} ${unit}${fixed}${skipped}）`,
+          ? `已更新公众号草稿（同步 ${data.imageCount} ${unit}${fixed}${skipped}${dropped}）`
+          : `已推送到公众号草稿（同步 ${data.imageCount} ${unit}${fixed}${skipped}${dropped}）`,
       );
     } catch (err) {
       error(err instanceof ApiError ? err.message : '推送失败');

@@ -29,6 +29,7 @@ import {
   parseTagsJson,
   splitTitleAndBody,
   stripImageFailureNotes,
+  stripInvalidImageRefs,
 } from './article-text';
 import { buildCoverPrompt, describeCoverImage, generateCoverImage, resolveFallbackCover } from './cover';
 import { nowSql } from './datetime';
@@ -139,6 +140,24 @@ function syncArticleVars(ctx: WorkflowContext): void {
   ctx.vars[`${ctx.articleKey}.excerpt`.toLowerCase()] = deriveExcerpt(ctx.contentMd);
 }
 
+/**
+ * 移除正文里指向不存在资源的图片引用，返回被移除的个数。
+ *
+ * 模型偶尔会自己写 `![配图](generated-image.png)` 这种占位地址：前台是 404，
+ * 公众号推送会直接失败（「媒体地址不是合法的 URL」）。清掉并写进 notes，
+ * 不静默丢图，也不让一个假地址拖垮整次发布。
+ */
+function dropInvalidImages(ctx: WorkflowContext): number {
+  const { contentMd, removed } = stripInvalidImageRefs(ctx.contentMd);
+  if (removed.length === 0) return 0;
+  ctx.contentMd = contentMd;
+  syncArticleVars(ctx);
+  const shown = removed.slice(0, 3).join('、');
+  const rest = removed.length > 3 ? ` 等 ${removed.length} 个` : '';
+  ctx.notes.push(`已移除无法访问的图片引用：${shown}${rest}`);
+  return removed.length;
+}
+
 /** 只把 instruction 插值后的副本交给提示词构造，不改原节点。 */
 function templatedInstruction(
   ctx: WorkflowContext,
@@ -213,7 +232,7 @@ function articleSystemPrompt(style: string): string {
     '你是 Edge Blog 自动化工作流里的「正文」节点，负责按写作要求输出一篇完整的中文博客文章。',
     '只输出文章本身：第一行是 Markdown 一级标题（# 开头，不要书名号/引号），从第二行开始是正文。',
     '不要解释写作过程，不要提及工具、节点或工作流，不要用代码块包住全文。',
-    '不要写「图片稍后补入 / 服务繁忙 / 无法生成」这类说明；配图由独立节点负责。',
+    '不要写「图片稍后补入 / 服务繁忙 / 无法生成」这类说明，也不要自己插入 Markdown 图片语法或只有文件名的占位图片；配图由独立节点生成并插入正文。',
     style.trim() ? `\n写作风格要求：${style.trim()}` : '',
   ]
     .filter(Boolean)
@@ -501,15 +520,18 @@ async function runNode(
         throw AppError.upstream('正文节点未返回有效内容，请检查模型与提示词');
       }
       ctx.title = article.title;
-      // 正文可能自带失败说明；先清掉，再补齐此前已生成的配图。
-      ctx.contentMd = ensureGeneratedImages(stripImageFailureNotes(article.contentMd), ctx.images);
       ctx.articleKey = nodeVariableKey(node);
+      // 正文可能自带失败说明或占位图片地址；先清掉，再补齐此前已生成的配图。
+      ctx.contentMd = stripImageFailureNotes(article.contentMd);
+      const removedImages = dropInvalidImages(ctx);
+      ctx.contentMd = ensureGeneratedImages(ctx.contentMd, ctx.images);
       setNodeVars(ctx, node, {
         title: article.title,
         content: ctx.contentMd,
         excerpt: deriveExcerpt(ctx.contentMd),
       });
-      return { detail: `《${article.title}》${countWords(ctx.contentMd)} 字` };
+      const removedText = removedImages > 0 ? `，移除 ${removedImages} 个无效图片地址` : '';
+      return { detail: `《${article.title}》${countWords(ctx.contentMd)} 字${removedText}` };
     }
 
     case 'image': {
@@ -608,17 +630,19 @@ async function runNode(
         throw AppError.upstream('质检未通过：正文为空');
       }
       ctx.contentMd = cleaned;
-      const words = countWords(cleaned);
+      // 假图片地址既过不了公众号推送，也没法在正文里显示，先清掉再数图。
+      dropInvalidImages(ctx);
+      const words = countWords(ctx.contentMd);
       const minChars = node.minChars ?? 200;
       if (words < minChars) {
         throw AppError.upstream(`质检未通过：正文只有 ${words} 字，低于下限 ${minChars} 字`);
       }
       const requireImage = node.requireImage ?? requiresImageGeneration(task.prompt);
-      const hasInlineImage = /!\[[^\]]*\]\((?:https?:\/\/|\/media\/)[^)]+\)/.test(cleaned);
+      const hasInlineImage = /!\[[^\]]*\]\((?:https?:\/\/|\/media\/)[^)]+\)/.test(ctx.contentMd);
       if (requireImage && ctx.images.length === 0 && !hasInlineImage) {
         throw AppError.upstream('质检未通过：任务要求配图，但正文里没有图片');
       }
-      ctx.contentMd = ensureGeneratedImages(cleaned, ctx.images);
+      ctx.contentMd = ensureGeneratedImages(ctx.contentMd, ctx.images);
       syncArticleVars(ctx);
       setNodeVars(ctx, node, { content: ctx.contentMd, words });
       return { detail: `正文 ${words} 字${ctx.images.length > 0 ? `，配图 ${ctx.images.length} 张` : ''}` };
@@ -637,6 +661,7 @@ async function runNode(
         throw AppError.upstream('发布失败：还没有正文，请把「正文」节点放在「发布」之前');
       }
       const mode = node.publishMode ?? task.publish_mode;
+      dropInvalidImages(ctx);
       ctx.contentMd = ensureGeneratedImages(ctx.contentMd, ctx.images);
       const { id, slug } = await createDraftPost(env, {
         title: ctx.title || deriveExcerpt(task.prompt, 40) || task.name,
@@ -675,9 +700,11 @@ async function runNode(
           articleType,
         });
         const kind = push.articleType === 'newspic' ? '图片消息' : '图文消息';
-        const detail = `已同步到公众号${kind}`;
+        const dropped = push.droppedImages ?? 0;
+        const droppedText = dropped > 0 ? `，已忽略 ${dropped} 个无法访问的图片引用` : '';
+        const detail = `已同步到公众号${kind}${droppedText}`;
         ctx.notes.push(
-          `已同步到公众号${kind}${push.updated ? '（更新既有草稿）' : ''}${push.repaired ? '（图片已自动修复并重推）' : ''}`,
+          `已同步到公众号${kind}${push.updated ? '（更新既有草稿）' : ''}${push.repaired ? '（图片已自动修复并重推）' : ''}${droppedText}`,
         );
         setNodeVars(ctx, node, { detail });
         return { detail };

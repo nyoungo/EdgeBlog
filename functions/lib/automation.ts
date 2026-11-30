@@ -24,6 +24,7 @@ export {
   requiresImageGeneration,
   splitTitleAndBody,
   stripImageFailureNotes,
+  stripInvalidImageRefs,
 } from './article-text';
 export { buildCoverPrompt, generateCoverImage } from './cover';
 export { resolveAutomationStatus } from './workflow';

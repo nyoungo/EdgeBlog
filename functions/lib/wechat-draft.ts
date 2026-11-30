@@ -18,6 +18,7 @@
 import type { Post, WechatArticleType, WechatPushResult, WechatSettings } from '@shared/types';
 import { AppError } from './errors';
 import type { Env } from './env';
+import { stripInvalidImageRefs } from './article-text';
 import { all, first, run } from './db';
 import { Deadline } from './deadline';
 import { loadImageSource } from './media-ingest';
@@ -559,15 +560,20 @@ export async function pushPostToWechatDraft(
   post: Post,
   options: PushDraftOptions = {},
 ): Promise<WechatPushResult> {
-  const markdown = (post.content_md ?? '').trim();
+  // 模型可能往正文里写 `![配图](generated-image.png)` 这种不存在的地址：
+  // 前台是 404，推送会卡在「媒体地址不是合法的 URL」。推送前统一剔除，
+  // 用 droppedImages 回报数量，编辑器与定时任务据此提示，不做静默丢弃。
+  const sanitized = stripInvalidImageRefs(post.content_md ?? '');
+  const markdown = sanitized.contentMd.trim();
   if (!markdown) throw AppError.badRequest('文章正文为空,无法推送');
+  const droppedImages = sanitized.removed.length;
 
   const deadline = new Deadline(options.budgetMs ?? WECHAT_PUSH_BUDGET_MS);
   // 去重映射只读一次：图文消息用它决定 add/update，图片消息还用它复用永久素材 id。
   const existing = options.updateExisting === false ? null : await getWechatDraft(env, post.id);
 
   if (options.articleType === 'newspic') {
-    return pushNewspicDraft(env, settings, post, options, deadline, existing);
+    return pushNewspicDraft(env, settings, post, markdown, droppedImages, options, deadline, existing);
   }
 
   if (!post.cover_url) {
@@ -657,6 +663,7 @@ export async function pushPostToWechatDraft(
     imageCount: imageUrls.length,
     thumbMediaId,
     title,
+    droppedImages,
   };
 }
 
@@ -686,11 +693,12 @@ async function pushNewspicDraft(
   env: Env,
   settings: WechatSettings,
   post: Post,
+  markdown: string,
+  droppedImages: number,
   options: PushDraftOptions,
   deadline: Deadline,
   existing: WechatDraftRecord | null,
 ): Promise<WechatPushResult> {
-  const markdown = (post.content_md ?? '').trim();
   const rendered = renderWechatPlainText(markdown);
 
   // 顺序：封面优先（首张即封面），然后是正文里按出现顺序的图片；同一地址只保留一次。
@@ -816,6 +824,7 @@ async function pushNewspicDraft(
     imageCount: mediaIds.length,
     thumbMediaId: mediaIds[0] ?? '',
     title,
+    droppedImages,
   };
 }
 

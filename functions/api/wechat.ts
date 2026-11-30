@@ -25,6 +25,7 @@ import { readWechatSettings, wechatConfigured, writeWechatSettings } from '../li
 import { getWechatDraft, listWechatDrafts, WECHAT_PUSH_BUDGET_MS } from '../lib/wechat-draft';
 import { pushPostToWechatWithRepair } from '../lib/wechat-repair';
 import { buildWechatBody, measureWechatBody, miniProgramCardFromSettings } from '../lib/wechat-length';
+import { stripInvalidImageRefs } from '../lib/article-text';
 import { testWechatConnection } from '../lib/wechat';
 
 export const wechatRoutes = new Hono<AppEnv>();
@@ -134,13 +135,15 @@ wechatRoutes.post('/preflight', async (c) => {
   if (!limited.allowed) throw AppError.rateLimited('检查过于频繁,请稍后再试');
   const body = await parseJson(c, preflightSchema);
   const settings = await readWechatSettings(c.env);
+  // 与真实推送同样先剔除无效图片引用，否则预检会比推送多算几个图片地址的字符。
+  const markdown = stripInvalidImageRefs(body.contentMd).contentMd;
   const built = buildWechatBody({
-    markdown: body.contentMd,
+    markdown,
     coverUrl: body.coverUrl ?? '',
     bodyCoverPosition: settings.bodyCoverPosition,
     card: miniProgramCardFromSettings(settings),
   });
-  return ok(c, measureWechatBody(built, body.contentMd));
+  return ok(c, measureWechatBody(built, markdown));
 });
 
 /** Admin: push one post to the official-account draft box. */
