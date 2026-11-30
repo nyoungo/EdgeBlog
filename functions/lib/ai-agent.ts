@@ -4,7 +4,7 @@
  * Everything here runs with the admin's session (the route is admin-only), so
  * the model can create drafts, upload media and moderate comments. Tool
  * arguments are validated with zod before touching the database; destructive
- * tools are explicitly gated in the system prompt and still audited.
+ * tools are explicitly gated in the system prompt.
  */
 import { z } from 'zod';
 import type { AiChatAction, AiChatContext, AiChatMessage, AiChatResult } from '@shared/types';
@@ -19,7 +19,6 @@ import {
   type ChatMessage,
 } from './ai';
 import { all, first, placeholders, run } from './db';
-import { recordAudit } from './audit';
 import { getSettings } from './settings';
 import { getPostById, getPostBySlug } from './posts-repo';
 import {
@@ -789,11 +788,6 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
 
       const id = Number(result.meta.last_row_id);
       if (args.tags) await setPostTags(env, id, await resolveTagIds(env, args.tags));
-      await recordAudit(env, user, 'post.create', 'post', id, {
-        title: args.title,
-        status: args.status,
-        via: 'ai',
-      });
 
       return {
         summary: `创建文章《${args.title}》（${args.status === 'published' ? '已发布' : '草稿'}）`,
@@ -835,7 +829,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       },
     },
     updatePostSchema,
-    async ({ env, user }, args) => {
+    async ({ env }, args) => {
       const existing = await requirePost(env, args.id, args.slug);
       const slug =
         args.newSlug === undefined
@@ -870,11 +864,6 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       );
 
       if (args.tags) await setPostTags(env, existing.id, await resolveTagIds(env, args.tags));
-      await recordAudit(env, user, 'post.update', 'post', existing.id, {
-        title: args.title ?? existing.title,
-        status,
-        via: 'ai',
-      });
 
       return {
         summary: `更新文章《${args.title ?? existing.title}》`,
@@ -899,7 +888,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       },
     },
     deletePostSchema,
-    async ({ env, user }, args) => {
+    async ({ env }, args) => {
       const post = await requirePost(env, args.id, args.slug);
       const result = await run(
         env,
@@ -907,7 +896,6 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
         post.id,
       );
       if (result.meta.changes === 0) throw AppError.notFound('文章不存在或已在回收站');
-      await recordAudit(env, user, 'post.trash', 'post', post.id, { via: 'ai' });
       return {
         summary: `已将《${post.title}》移到回收站`,
         data: { id: post.id, slug: post.slug, deleted: true },
@@ -1415,7 +1403,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       },
     },
     replacePostImageSchema,
-    async ({ env, user }, args) => {
+    async ({ env }, args) => {
       const post = await requirePost(env, args.id, args.slug);
       const oldUrl = args.oldUrl.trim();
       const newUrl = args.newUrl.trim();
@@ -1439,11 +1427,6 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
         countWords(nextContent),
         post.id,
       );
-      await recordAudit(env, user, 'post.update', 'post', post.id, {
-        title: post.title,
-        via: 'ai',
-        imageReplaced: true,
-      });
 
       return {
         summary: `已替换《${post.title}》中的图片地址${inContent ? '（正文）' : ''}${inCover ? '（封面）' : ''}`,
@@ -1529,7 +1512,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       },
     },
     moderateCommentsSchema,
-    async ({ env, user }, args) => {
+    async ({ env }, args) => {
       const ids = [...new Set(args.ids)];
       if (args.action === 'delete') {
         for (const id of ids) await deleteCommentTree(env, id);
@@ -1541,11 +1524,6 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
           ...ids,
         );
       }
-      await recordAudit(env, user, `comment.batch.${args.action}`, 'comment', null, {
-        ids,
-        count: ids.length,
-        via: 'ai',
-      });
       return {
         summary: `已${args.action === 'delete' ? '删除' : `将 ${ids.length} 条评论标记为 ${args.action}`}`,
         data: { updated: ids.length, action: args.action },

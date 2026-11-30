@@ -9,7 +9,6 @@ import { parseJson } from '../lib/validate';
 import { requireAuth } from '../lib/auth';
 import type { Tag } from '@shared/types';
 import { PUBLIC_VISIBLE_SQL } from '../lib/posts-repo';
-import { recordAudit } from '../lib/audit';
 
 export const tagRoutes = new Hono<AppEnv>();
 
@@ -55,9 +54,6 @@ tagRoutes.post('/', requireAuth, async (c) => {
       'SELECT id, name, slug FROM tags WHERE id = ?',
       result.meta.last_row_id,
     );
-    await recordAudit(c.env, c.get('user'), 'tag.create', 'tag', Number(result.meta.last_row_id), {
-      name: body.name,
-    });
     return c.json({ ok: true, data: row }, 201);
   } catch (err) {
     if (isUniqueViolation(err)) throw AppError.conflict('同名标签或 slug 已存在');
@@ -84,7 +80,6 @@ tagRoutes.put('/:id', requireAuth, async (c) => {
     throw err;
   }
   const row = await first<Tag>(c.env, 'SELECT id, name, slug FROM tags WHERE id = ?', id);
-  await recordAudit(c.env, c.get('user'), 'tag.update', 'tag', id, { name: body.name });
   return ok(c, row);
 });
 
@@ -96,6 +91,5 @@ tagRoutes.delete('/:id', requireAuth, async (c) => {
   await run(c.env, 'DELETE FROM post_tags WHERE tag_id = ?', id);
   const result = await run(c.env, 'DELETE FROM tags WHERE id = ?', id);
   if (result.meta.changes === 0) throw AppError.notFound('标签不存在');
-  await recordAudit(c.env, c.get('user'), 'tag.delete', 'tag', id);
   return ok(c, { deleted: true });
 });

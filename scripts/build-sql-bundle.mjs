@@ -34,6 +34,7 @@ const SOURCES = [
   'migrations/0013_wechat_article_type.sql',
   'migrations/0014_automation_times_of_day.sql',
   'migrations/0015_automation_workflow.sql',
+  'migrations/0016_drop_audit_log.sql',
   'seed/seed.sql',
 ];
 

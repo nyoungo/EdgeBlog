@@ -9,7 +9,6 @@ import { AppError } from '../lib/errors';
 import { hit } from '../lib/rate-limit';
 import { created, ok } from '../lib/response';
 import { paginationSchema } from '../lib/validate';
-import { recordAudit } from '../lib/audit';
 import { mediaObjectKey, mediaPublicUrl } from '../lib/media-store';
 import { loadImageSource } from '../lib/media-ingest';
 import { mediaInUseSql, unusedMediaSummary } from '../lib/media-usage';
@@ -218,11 +217,6 @@ mediaRoutes.post('/cleanup-unused', async (c) => {
     console.error('[media] cleanup summary failed', err);
     throw AppError.internal(`已清理 ${rows.length} 个文件，但统计剩余数量失败：${message}`);
   });
-  await recordAudit(c.env, c.get('user'), 'media.cleanup', 'media', null, {
-    deleted: rows.length,
-    freedBytes,
-    keys: rows.slice(0, 10).map((row) => row.key),
-  });
   return ok(c, {
     deleted: rows.length,
     remaining: summary.count,
@@ -380,6 +374,5 @@ mediaRoutes.delete('/:id', async (c) => {
     if (thumbKey && thumbKey !== row.key) await c.env.MEDIA.delete(thumbKey).catch(() => undefined);
   }
   await run(c.env, 'DELETE FROM media WHERE id = ?', id);
-  await recordAudit(c.env, c.get('user'), 'media.delete', 'media', id, { key: row.key });
   return ok(c, { deleted: true });
 });

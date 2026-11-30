@@ -17,6 +17,7 @@
 --   * migrations/0013_wechat_article_type.sql
 --   * migrations/0014_automation_times_of_day.sql
 --   * migrations/0015_automation_workflow.sql
+--   * migrations/0016_drop_audit_log.sql
 --   * seed/seed.sql
 --
 -- Regenerate with: npm run db:bundle
@@ -698,6 +699,20 @@ ALTER TABLE automation_tasks
 
 ALTER TABLE automation_runs
   ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]';
+
+-- ---------------------------------------------------------------------------
+-- migrations/0016_drop_audit_log.sql
+-- ---------------------------------------------------------------------------
+
+-- ============================================================================
+-- Edge Blog — migration 0016
+--   移除后台「审计日志」：删掉 audit_log 表及其索引。
+--   登录限流用的 login_attempts 与本表无关，保留。
+-- ============================================================================
+
+DROP INDEX IF EXISTS idx_audit_log_created;
+DROP INDEX IF EXISTS idx_audit_log_action;
+DROP TABLE IF EXISTS audit_log;
 
 -- ---------------------------------------------------------------------------
 -- seed/seed.sql

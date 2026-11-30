@@ -386,19 +386,6 @@ export interface AutomationRun {
   created_at: string;
 }
 
-/* ------------------------------------------------------------------ audit */
-
-export interface AuditLogEntry {
-  id: number;
-  actor_id: number | null;
-  actor_name: string | null;
-  action: string;
-  target_type: string | null;
-  target_id: number | null;
-  detail: string | null;
-  created_at: string;
-}
-
 /* --------------------------------------------------------- settings model */
 
 export type ThemeMode = 'light' | 'dark' | 'system';

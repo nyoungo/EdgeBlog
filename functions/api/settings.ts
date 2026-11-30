@@ -8,7 +8,6 @@ import { getSettings, patchSettings, readSettingRows, resetSettings } from '../l
 import { ok } from '../lib/response';
 import { parseJson } from '../lib/validate';
 import { SETTINGS_SCHEMAS, isNamespace } from './settings-schemas';
-import { recordAudit } from '../lib/audit';
 
 export const settingRoutes = new Hono<AppEnv>();
 
@@ -38,7 +37,6 @@ settingRoutes.patch('/:namespace', requireAdmin, async (c) => {
   const schema = SETTINGS_SCHEMAS[ns];
   const body = await parseJson(c, schema as z.ZodTypeAny);
   const next = await patchSettings(c.env, ns, body);
-  await recordAudit(c.env, c.get('user'), 'settings.update', 'setting', null, { namespace: ns });
   return ok(c, next);
 });
 
@@ -50,9 +48,6 @@ const resetSchema = z.object({
 settingRoutes.post('/reset', requireAdmin, async (c) => {
   const body = await parseJson(c, resetSchema);
   await resetSettings(c.env, body.namespace);
-  await recordAudit(c.env, c.get('user'), 'settings.reset', 'setting', null, {
-    namespace: body.namespace ?? 'all',
-  });
   const settings = await getSettings(c.env, true);
   return ok(c, settings);
 });

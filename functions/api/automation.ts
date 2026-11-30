@@ -32,7 +32,6 @@ import {
   type ScheduleInput,
 } from '@shared/schedule';
 import { requireAuth } from '../lib/auth';
-import { recordAudit } from '../lib/audit';
 import {
   executeAutomationTask,
   getAutomationTask,
@@ -358,18 +357,12 @@ automationRoutes.post('/', async (c) => {
   );
 
   const id = Number(result.meta.last_row_id);
-  await recordAudit(c.env, user, 'automation.create', 'automation_task', id, {
-    name: body.name,
-    recurrence: body.recurrence,
-  });
   return created(c, await getView(c.env, id));
 });
 
 /* --------------------------------------------------------------- 更新 */
 
 automationRoutes.put('/:id', async (c) => {
-  const user = c.get('user');
-  if (!user) throw AppError.unauthorized();
   const id = Number.parseInt(c.req.param('id'), 10);
   if (!Number.isInteger(id)) throw AppError.badRequest('非法任务 ID');
 
@@ -447,18 +440,12 @@ automationRoutes.put('/:id', async (c) => {
     id,
   );
 
-  await recordAudit(c.env, user, 'automation.update', 'automation_task', id, {
-    name: body.name ?? existing.name,
-    enabled,
-  });
   return ok(c, await getView(c.env, id));
 });
 
 /* --------------------------------------------------------------- 删除 */
 
 automationRoutes.delete('/:id', async (c) => {
-  const user = c.get('user');
-  if (!user) throw AppError.unauthorized();
   const id = Number.parseInt(c.req.param('id'), 10);
   if (!Number.isInteger(id)) throw AppError.badRequest('非法任务 ID');
 
@@ -467,7 +454,6 @@ automationRoutes.delete('/:id', async (c) => {
 
   // `automation_runs` 的外键带 ON DELETE CASCADE，运行记录会一并清理。
   await run(c.env, 'DELETE FROM automation_tasks WHERE id = ?', id);
-  await recordAudit(c.env, user, 'automation.delete', 'automation_task', id, { name: existing.name });
   return ok(c, { deleted: true });
 });
 
@@ -486,7 +472,7 @@ automationRoutes.post('/:id/run', async (c) => {
   const task = await getAutomationTask(c.env, id);
   if (!task) throw AppError.notFound('任务不存在');
 
-  const result = await executeAutomationTask(c.env, task, { actor: user });
+  const result = await executeAutomationTask(c.env, task);
   return ok(c, result);
 });
 

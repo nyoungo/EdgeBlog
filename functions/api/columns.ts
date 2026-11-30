@@ -19,7 +19,6 @@ import { first, run, isUniqueViolation } from '../lib/db';
 import type { AppEnv } from '../lib/env';
 import { AppError } from '../lib/errors';
 import { ok, created } from '../lib/response';
-import { recordAudit } from '../lib/audit';
 import { parseJson } from '../lib/validate';
 import {
   countPostsInColumn,
@@ -93,7 +92,6 @@ columnRoutes.post('/', requireAuth, async (c) => {
       body.showInSidebar ? 1 : 0,
     );
     const id = Number(result.meta.last_row_id);
-    await recordAudit(c.env, c.get('user'), 'column.create', 'column', id, { name: body.name });
     return created(c, await getColumnById(c.env, id, { includeHidden: true }));
   } catch (err) {
     if (isUniqueViolation(err)) throw AppError.conflict('专栏 slug 已存在');
@@ -135,9 +133,6 @@ columnRoutes.put('/:id', requireAuth, async (c) => {
     throw err;
   }
 
-  await recordAudit(c.env, c.get('user'), 'column.update', 'column', id, {
-    name: body.name ?? existing.name,
-  });
   return ok(c, await getColumnById(c.env, id, { includeHidden: true }));
 });
 
@@ -160,6 +155,5 @@ columnRoutes.delete('/:id', requireAuth, async (c) => {
   }
 
   await run(c.env, 'DELETE FROM columns WHERE id = ?', id);
-  await recordAudit(c.env, c.get('user'), 'column.delete', 'column', id, { name: existing.name });
   return ok(c, { deleted: true });
 });

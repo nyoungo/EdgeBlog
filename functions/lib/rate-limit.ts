@@ -1,5 +1,5 @@
 /**
- * Best-effort rate limiting backed by KV + a D1 audit ledger for auth.
+ * Best-effort rate limiting backed by KV, with a D1 login-attempt log for auth.
  *
  * KV is eventually consistent, so this deters casual abuse rather than
  * providing a hard guarantee. The D1 `login_attempts` table gives a durable

@@ -10,10 +10,9 @@
  */
 import type { AutomationTask, AutomationWorkflowStep, PostStatus } from '@shared/types';
 import { computeNextRun, parseTimesOfDayJson, type ScheduleInput } from '@shared/schedule';
-import { recordAudit } from './audit';
 import { all, first, placeholders, run } from './db';
 import { nowSql } from './datetime';
-import type { Env, SessionUser } from './env';
+import type { Env } from './env';
 import { resolveWorkflow, runAutomationWorkflow } from './workflow';
 
 // 文本处理、封面工具与落库状态对外保持从本模块可导入（既有测试与调用方依赖）。
@@ -64,12 +63,6 @@ export interface AutomationExecResult {
   steps: AutomationWorkflowStep[];
 }
 
-/** 任务创建者信息，用于审计与工具身份。 */
-function taskActor(task: AutomationTask): { id: number; username: string } | null {
-  if (task.created_by == null) return null;
-  return { id: task.created_by, username: task.created_by_name || `user-${task.created_by}` };
-}
-
 async function writeRun(
   env: Env,
   taskId: number,
@@ -106,7 +99,7 @@ async function writeRun(
 export async function executeAutomationTask(
   env: Env,
   task: AutomationTask,
-  options: { claimed?: boolean; actor?: SessionUser | { id: number; username: string } | null } = {},
+  options: { claimed?: boolean } = {},
 ): Promise<AutomationExecResult> {
   const startedAt = nowSql();
   if (!options.claimed) {
@@ -151,14 +144,6 @@ export async function executeAutomationTask(
     task.id,
   );
   await writeRun(env, task.id, result, startedAt);
-
-  const actor = options.actor !== undefined ? options.actor : taskActor(task);
-  await recordAudit(env, actor, 'automation.run', 'automation_task', task.id, {
-    status: result.status,
-    trigger: options.claimed ? 'schedule' : 'manual',
-    postId: result.postId,
-    message: result.message.slice(0, 200),
-  });
 
   return result;
 }

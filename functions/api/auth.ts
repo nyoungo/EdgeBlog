@@ -13,7 +13,6 @@ import { AppError } from '../lib/errors';
 import { clear, hit } from '../lib/rate-limit';
 import { ok } from '../lib/response';
 import { parseJson } from '../lib/validate';
-import { recordAudit } from '../lib/audit';
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -48,7 +47,7 @@ async function recordAttempt(
   try {
     await run(env, 'INSERT INTO login_attempts (key, success) VALUES (?, ?)', key, success ? 1 : 0);
   } catch {
-    /* audit ledger must never block login */
+    /* 登录记录写入失败不能挡住登录本身 */
   }
 }
 
@@ -151,7 +150,6 @@ authRoutes.post('/password', requireAuth, async (c) => {
     user.id,
   );
   await createSession(c, { ...user, tokenVersion: nextVersion });
-  await recordAudit(c.env, user, 'auth.password_change', 'user', user.id);
   return ok(c, { changed: true });
 });
 
@@ -164,7 +162,6 @@ authRoutes.post('/logout-all', requireAuth, async (c) => {
   const user = c.get('user');
   if (!user) throw AppError.unauthorized();
   await run(c.env, 'UPDATE users SET token_version = token_version + 1 WHERE id = ?', user.id);
-  await recordAudit(c.env, user, 'auth.logout_all', 'user', user.id);
   destroySession(c);
   return ok(c, { loggedOut: true, allDevices: true });
 });

@@ -7,7 +7,6 @@ import { corsMiddleware, csrfGuard, requestId, securityHeaders } from '../lib/mi
 import { fail } from '../lib/response';
 import { authRoutes } from './auth';
 import { aiRoutes } from './ai';
-import { auditRoutes } from './audit';
 import { automationRoutes } from './automation';
 import { columnRoutes } from './columns';
 import { commentRoutes } from './comments';
@@ -94,5 +93,4 @@ api.route('/stats', statsRoutes);
 api.route('/ai', aiRoutes);
 api.route('/automation', automationRoutes);
 api.route('/wechat', wechatRoutes);
-api.route('/audit', auditRoutes);
 api.route('/export', exportRoutes);

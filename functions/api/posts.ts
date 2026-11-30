@@ -23,7 +23,6 @@ import { deriveExcerpt, countWords } from '../lib/sanitize';
 import { getSettings } from '../lib/settings';
 import { parseJson } from '../lib/validate';
 import { nowSql } from '../lib/datetime';
-import { recordAudit } from '../lib/audit';
 import {
   resolvePublishedAt,
   resolveTagIds,
@@ -202,12 +201,6 @@ postRoutes.post('/', requireAuth, async (c) => {
     await setPostTags(c.env, id, await resolveTagIds(c.env, body.tags));
   }
 
-  await recordAudit(c.env, user, 'post.create', 'post', id, {
-    title: body.title,
-    status: body.status,
-    columnId,
-  });
-
   const post = await getPostById(c.env, id);
   return created(c, post);
 });
@@ -267,13 +260,6 @@ postRoutes.put('/:id', requireAuth, async (c) => {
     await run(c.env, 'DELETE FROM post_tags WHERE post_id = ?', id);
   }
 
-  const actor = c.get('user');
-  await recordAudit(c.env, actor, 'post.update', 'post', id, {
-    title: body.title ?? existing.title,
-    status,
-    columnId,
-  });
-
   return ok(c, await getPostById(c.env, id));
 });
 
@@ -288,7 +274,6 @@ postRoutes.patch('/:id/pin', requireAuth, async (c) => {
     id,
   );
   if (result.meta.changes === 0) throw AppError.notFound('文章不存在');
-  await recordAudit(c.env, c.get('user'), body.pinned ? 'post.pin' : 'post.unpin', 'post', id);
   return ok(c, { id, pinned: body.pinned ? 1 : 0 });
 });
 
@@ -303,7 +288,6 @@ postRoutes.delete('/:id', requireAuth, async (c) => {
     id,
   );
   if (result.meta.changes === 0) throw AppError.notFound('文章不存在');
-  await recordAudit(c.env, c.get('user'), 'post.trash', 'post', id);
   return ok(c, { deleted: true, trashed: true });
 });
 
@@ -316,7 +300,6 @@ postRoutes.post('/:id/restore', requireAuth, async (c) => {
     id,
   );
   if (result.meta.changes === 0) throw AppError.notFound('回收站中没有这篇文章');
-  await recordAudit(c.env, c.get('user'), 'post.restore', 'post', id);
   return ok(c, await getPostById(c.env, id));
 });
 
@@ -337,8 +320,6 @@ postRoutes.post('/trash/purge', requireAuth, async (c) => {
         c.env.DB.prepare('DELETE FROM posts WHERE id = ? AND deleted_at IS NOT NULL').bind(id),
       ]),
     );
-    const actor = c.get('user');
-    await Promise.all(trashedIds.map((id) => recordAudit(c.env, actor, 'post.purge', 'post', id)));
   }
   return ok(c, { purged: trashedIds.length, requested: uniqueIds.length });
 });
@@ -357,7 +338,6 @@ postRoutes.delete('/:id/purge', requireAuth, async (c) => {
   if (!existing.deleted_at) throw AppError.badRequest('只能彻底删除回收站中的文章');
   await run(c.env, 'DELETE FROM post_tags WHERE post_id = ?', id);
   await run(c.env, 'DELETE FROM posts WHERE id = ?', id);
-  await recordAudit(c.env, c.get('user'), 'post.purge', 'post', id);
   return ok(c, { deleted: true, purged: true });
 });
 

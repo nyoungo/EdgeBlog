@@ -12,7 +12,6 @@ import { looksLikeSpam } from '../lib/sanitize';
 import { getSettings } from '../lib/settings';
 import { PUBLIC_POST_SQL } from '../lib/posts-repo';
 import { httpUrlSchema, paginationSchema, parseJson } from '../lib/validate';
-import { recordAudit } from '../lib/audit';
 
 export const commentRoutes = new Hono<AppEnv>();
 
@@ -228,10 +227,6 @@ commentRoutes.post('/batch', requireAuth, async (c) => {
       ...ids,
     );
   }
-  await recordAudit(c.env, c.get('user'), `comment.batch.${body.action}`, 'comment', null, {
-    ids,
-    count: ids.length,
-  });
   return ok(c, { updated: ids.length, action: body.action });
 });
 
@@ -241,7 +236,6 @@ commentRoutes.patch('/:id', requireAuth, async (c) => {
   const body = await parseJson(c, patchSchema);
   const result = await run(c.env, 'UPDATE comments SET status = ? WHERE id = ?', body.status, id);
   if (result.meta.changes === 0) throw AppError.notFound('评论不存在');
-  await recordAudit(c.env, c.get('user'), 'comment.status', 'comment', id, { status: body.status });
   return ok(c, { id, status: body.status });
 });
 
@@ -250,7 +244,6 @@ commentRoutes.delete('/:id', requireAuth, async (c) => {
   if (!Number.isInteger(id)) throw AppError.badRequest('非法评论 ID');
   // Delete children explicitly (works without FK cascade enforcement).
   await deleteCommentTree(c.env, id);
-  await recordAudit(c.env, c.get('user'), 'comment.delete', 'comment', id);
   return ok(c, { deleted: true });
 });
 

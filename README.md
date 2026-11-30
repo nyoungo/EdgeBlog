@@ -51,7 +51,7 @@ JWT + HttpOnly Cookie      ·  PBKDF2-SHA256        ·  DOMPurify
 - 全文搜索：D1 FTS5 + trigram 分词，中文子串与英文大小写不敏感
 - 嵌套评论、审核队列、访客评论开关、频率与长度限制
 - 媒体库：图片 / MP4 / WebM 上传至 R2，图片按档位压缩，视频自动抽取封面
-- 审计日志与文章 / 标签 / 媒体 / 配置的 JSON 导出
+- 文章 / 标签 / 媒体 / 配置的 JSON 导出
 - RSS、sitemap、robots 动态生成
 
 ### 写作体验
@@ -281,7 +281,7 @@ src/
   lib/                  API 客户端、Markdown 渲染、主题引擎、格式化
   styles/               tokens.css（设计令牌）+ globals.css
 shared/                 前后端共享类型、默认配置与排期计算
-migrations/             D1 迁移（建表、FTS5、审计、软删除、定时发文等）
+migrations/             D1 迁移（建表、FTS5、软删除、定时发文等）
 db/init.sql             合并后的初始化 SQL（npm run db:bundle 生成）
 seed/                   示例文章、默认设置与管理员
 scripts/                密码哈希、SQL 合并、部署前数据库自举
@@ -315,7 +315,6 @@ AI 功能默认关闭，不会迁移或覆盖已有配置。后台「AI 设置�
 
 - 文章编辑器出现「AI 生成正文」「AI 生成摘要」入口
 - 后台每个页面右下角出现可拖动的圆形 AI 助手，可对话式创建/修改文章、上传图片与视频、给视频设置封面、调用生图 API 生成配图、统计公众号正文渲染后的字符数(与微信 2 万字符上限同口径)、压缩图片与转换图片格式、审核评论、查看统计，以及读取指定网页正文（http/https，HTML 转纯文本后供总结或改写）
-- 助手执行的每次写操作都会写入审计日志（`via: 'ai'`）
 - API Key 仅保存在服务端，接口只返回 `hasApiKey`；`/api/ai/generate` 与 `/api/ai/chat` 均由 Worker 代理请求
 
 > 助手抓取网页与下载素材都走同一套地址校验：只放行 http/https，拒绝内网、回环与保留地址（含重定向后的最终地址），单页限 2MB。

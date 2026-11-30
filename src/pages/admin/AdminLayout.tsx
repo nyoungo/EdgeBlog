@@ -19,7 +19,6 @@ const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> =
   { to: '/admin/ai', label: 'AI 设置', icon: 'sparkles' },
   { to: '/admin/wechat', label: '公众号设置', icon: 'globe' },
   { to: '/admin/automation', label: '定时发文', icon: 'wand' },
-  { to: '/admin/audit', label: '审计日志', icon: 'clock' },
   { to: '/admin/account', label: '账号安全', icon: 'lock' },
 ];
 

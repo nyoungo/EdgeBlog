@@ -47,7 +47,6 @@ const TagsAdminPage = lazy(() => import('./pages/admin/TagsAdminPage').then((m) 
 const ColumnsAdminPage = lazy(() =>
   import('./pages/admin/ColumnsAdminPage').then((m) => ({ default: m.ColumnsAdminPage })),
 );
-const AuditLogPage = lazy(() => import('./pages/admin/AuditLogPage').then((m) => ({ default: m.AuditLogPage })));
 
 function FullPageSpinner() {
   return (
@@ -131,7 +130,6 @@ export function App() {
                   <Route path="ai" element={<AiSettingsPage />} />
                   <Route path="wechat" element={<WechatSettingsPage />} />
                   <Route path="automation" element={<AutomationPage />} />
-                  <Route path="audit" element={<AuditLogPage />} />
                   <Route path="account" element={<AccountPage />} />
                 </Route>
               </Routes>

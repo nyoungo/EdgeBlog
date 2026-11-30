@@ -12,8 +12,8 @@ exportRoutes.use('*', requireAdmin);
 
 /**
  * One-shot JSON backup of the editable content model. Deliberately excludes
- * users/password hashes, login attempts and audit rows — this is a content
- * export, not a full database dump (that is what `wrangler d1 export` is for).
+ * users/password hashes and login attempts — this is a content export, not a
+ * full database dump (that is what `wrangler d1 export` is for).
  */
 exportRoutes.get('/', async (c) => {
   c.header('Cache-Control', 'no-store');
