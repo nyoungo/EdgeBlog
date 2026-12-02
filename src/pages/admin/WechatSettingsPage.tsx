@@ -406,7 +406,7 @@ export function WechatSettingsPage() {
 
         <Section
           title="文末小程序卡片"
-          description="在每篇推送文章末尾追加一张自绘样式的小程序卡片，点击跳转小程序"
+          description="在每篇推送文章末尾追加一张自绘样式的小程序卡片，点击跳转小程序；卡片的内联样式会占用正文约 1000 字符（计入微信 2 万字符上限），不需要时关闭可省下这部分额度"
           icon="sparkles"
           className="lg:col-span-2"
         >

@@ -865,6 +865,8 @@ export interface WechatLengthReport {
   chars: number;
   /** 同上但图片地址按占位符计,是理论下限。 */
   charsMin: number;
+  /** 文章正文（含正文里插入的封面）的字符数，不含文末小程序卡片。 */
+  bodyChars: number;
   /** 推送时 content 的 UTF-8 字节数(含图片地址估算)。 */
   bytes: number;
   limitChars: number;

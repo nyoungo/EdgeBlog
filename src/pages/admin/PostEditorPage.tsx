@@ -213,7 +213,8 @@ export function PostEditorPage() {
 
   // 公众号正文长度预检:微信「2 万字符」统计的是渲染后的 HTML,和 Markdown
   // 字数差好几倍,所以输入停顿后按推送同一套逻辑算一遍,提前暴露超限。
-  // 图片消息的正文是纯文本、上限另有口径,不适用这套 HTML 统计,直接跳过。
+  // 图片消息的正文是纯文本、上限 1000 字,不适用这套 HTML 统计;超限由推送时的
+  // validateNewspicContent() 直接报错,不在这里做会和服务端口径不一致的估算。
   useEffect(() => {
     if (!wechatReady || wechatType !== 'news') {
       setWechatLength(null);
@@ -514,11 +515,12 @@ export function PostEditorPage() {
               className={`hidden items-center gap-1.5 text-xs sm:inline-flex ${
                 wechatLength.ok ? 'text-faint' : 'text-danger'
               }`}
-              title={`公众号正文 ${wechatLength.chars} 字符(上限 ${wechatLength.limitChars},原文 Markdown ${wechatLength.markdownChars} 字符);可见文字 ${wechatLength.visibleChars} 字符,标签与样式占 ${wechatLength.chars - wechatLength.visibleChars} 字符`}
+              title={`公众号 content ${wechatLength.chars} 字符(上限 ${wechatLength.limitChars},原文 Markdown ${wechatLength.markdownChars} 字符);正文(含封面) ${wechatLength.bodyChars} 字符,小程序卡片 ${wechatLength.cardChars} 字符;可见文字 ${wechatLength.visibleChars} 字符,标签与样式占 ${wechatLength.chars - wechatLength.visibleChars} 字符`}
             >
               <Icon name={wechatLength.ok ? 'globe' : 'alert'} size={13} />
               <span>
                 公众号 {wechatLength.chars} / {wechatLength.limitChars} 字符
+                {wechatLength.cardChars > 0 ? `（卡片 ${wechatLength.cardChars}）` : ''}
                 {wechatLength.ok ? '' : `(需删减 ${wechatLength.overChars})`}
               </span>
             </span>

@@ -21,6 +21,15 @@ export const WECHAT_DIGEST_MAX = 120;
 export const WECHAT_CONTENT_MAX_CHARS = 20_000;
 export const WECHAT_CONTENT_MAX_BYTES = 1024 * 1024;
 
+/**
+ * 图片消息（贴图 newspic）的正文上限：微信只允许 1000 字，且只支持纯文本。
+ *
+ * 这个限制和图文消息的「2 万字符」不是一回事：图片消息的 `content` 在后台
+ * 编辑器里就是「描述」，超过 1000 字会被 `draft/add` 直接判成 45166
+ * invalid content（不是 40007 之类的参数错误，容易误判成字符/图片问题）。
+ */
+export const WECHAT_NEWSPIC_CONTENT_MAX_CHARS = 1000;
+
 /** 正文图片占位符前缀；调用方按索引替换成 uploadimg 返回的 URL。 */
 export const WX_IMAGE_PLACEHOLDER = '{{WXIMG:';
 
@@ -376,4 +385,18 @@ export function validateWechatContent(html: string, markdownChars?: number): str
     return `公众号正文 ${Math.round(size.bytes / 1024)}KB${origin},超过微信 1MB 上限,请精简后再推送`;
   }
   return null;
+}
+
+/**
+ * 图片消息（贴图）的正文校验：纯文本、最多 1000 字。
+ *
+ * 不要复用 `validateWechatContent()`：那个按渲染后的 HTML 统计 2 万字符，
+ * 图片消息的 `content` 是纯文本、上限 1000 字，超了微信只回 45166
+ * invalid content，看不出是字数问题。
+ */
+export function validateNewspicContent(text: string): string | null {
+  const chars = Array.from(text).length;
+  if (chars <= WECHAT_NEWSPIC_CONTENT_MAX_CHARS) return null;
+  const over = chars - WECHAT_NEWSPIC_CONTENT_MAX_CHARS;
+  return `图片消息正文 ${chars} 字，超过微信 ${WECHAT_NEWSPIC_CONTENT_MAX_CHARS} 字上限（至少需删减 ${over} 字）。图片消息只支持纯文本，请精简正文后再推送，或改用「图文消息」。`;
 }

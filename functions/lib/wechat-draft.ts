@@ -39,6 +39,7 @@ import {
   renderWechatPlainText,
   substituteWechatImages,
   truncateChars,
+  validateNewspicContent,
   validateWechatContent,
   WECHAT_DIGEST_MAX,
   WECHAT_TITLE_MAX,
@@ -701,6 +702,12 @@ async function pushNewspicDraft(
 ): Promise<WechatPushResult> {
   const rendered = renderWechatPlainText(markdown);
 
+  // 正文只收纯文本；纯图片文章没有可见文字时用摘要/标题兜底（content 是必填字段）。
+  // 先校验再上传图片：超长时微信必回 45166，没必要白传一遍永久素材、占用素材额度。
+  const content = rendered.text || post.excerpt?.trim() || post.title;
+  const contentError = validateNewspicContent(content);
+  if (contentError) throw AppError.badRequest(contentError);
+
   // 顺序：封面优先（首张即封面），然后是正文里按出现顺序的图片；同一地址只保留一次。
   const images: NewspicImage[] = [];
   const seen = new Set<string>();
@@ -785,11 +792,6 @@ async function pushNewspicDraft(
     mediaIds.push(await uploadPermanentImage(env, settings, prepared, image.label, deadline));
     uploaded.push({ url: key, mediaId: mediaIds[mediaIds.length - 1] as string });
   }
-
-  // 正文只收纯文本；纯图片文章没有可见文字时用摘要/标题兜底（content 是必填字段）。
-  const content = rendered.text || post.excerpt?.trim() || post.title;
-  const sizeError = validateWechatContent(content, Array.from(markdown).length);
-  if (sizeError) throw AppError.badRequest(sizeError.replace('公众号正文', '图片消息正文'));
 
   const title = truncateChars(post.title.trim() || '未命名文章', WECHAT_TITLE_MAX);
   const article = {

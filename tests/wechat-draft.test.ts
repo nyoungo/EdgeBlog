@@ -550,6 +550,27 @@ describe('图片消息（贴图 newspic）', () => {
     expect(mocks.loadImageSource).not.toHaveBeenCalled();
     expect(mocks.addDraft).not.toHaveBeenCalled();
   });
+
+  it('正文超过 1000 字时直接报错，不下载/上传图片，也不调微信', async () => {
+    // 代码块里的提示词也算正文（图片消息的 content 是纯文本），这正是线上
+    // 「AI 提示词」类贴图超过 1000 字、被微信回 45166 的场景。
+    const longPrompt = `生成此图片的AI提示词如下：\n\n\`\`\`\n${'字'.repeat(1001)}\n\`\`\``;
+
+    await expect(
+      pushPostToWechatDraft({} as Env, SETTINGS, post(longPrompt), { articleType: 'newspic' }),
+    ).rejects.toThrow(/图片消息正文 \d+ 字，超过微信 1000 字上限/);
+    expect(mocks.loadImageSource).not.toHaveBeenCalled();
+    expect(mocks.uploadCoverMaterial).not.toHaveBeenCalled();
+    expect(mocks.addDraft).not.toHaveBeenCalled();
+  });
+
+  it('正文刚好 1000 字时正常推送', async () => {
+    await pushPostToWechatDraft({} as Env, SETTINGS, post('字'.repeat(1000)), {
+      articleType: 'newspic',
+    });
+
+    expect(mocks.addDraft).toHaveBeenCalled();
+  });
 });
 
 describe('推送整体超时', () => {

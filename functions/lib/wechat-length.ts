@@ -165,6 +165,10 @@ export function measureWechatBody(
     withPlaceholders,
     body.images.map(() => dummy),
   );
+  const bodyWithUrls = substituteWechatImages(
+    body.html,
+    body.images.map(() => dummy),
+  );
   const size = measureWechatContent(asPushed);
   const markdownChars = Array.from(markdown ?? '').length;
 
@@ -179,6 +183,7 @@ export function measureWechatBody(
   return {
     chars: size.chars,
     charsMin: Array.from(withPlaceholders).length,
+    bodyChars: Array.from(bodyWithUrls).length,
     bytes: size.bytes,
     limitChars: WECHAT_CONTENT_MAX_CHARS,
     limitBytes: WECHAT_CONTENT_MAX_BYTES,

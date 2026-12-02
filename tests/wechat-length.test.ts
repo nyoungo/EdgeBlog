@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildWechatBody, measureWechatBody, WECHAT_IMAGE_URL_CHARS } from '../functions/lib/wechat-length';
-import { renderWechatPlainText } from '../functions/lib/wechat-render';
+import { renderWechatPlainText, validateNewspicContent } from '../functions/lib/wechat-render';
 
 const COVER = 'https://images.example/cover.jpg';
 
@@ -16,6 +16,23 @@ describe('renderWechatPlainText（图片消息正文）', () => {
     expect(result.text).not.toContain('<');
     expect(result.text).not.toContain('style=');
     expect(result.images).toEqual(['https://images.example/a.jpg']);
+  });
+});
+
+describe('validateNewspicContent（图片消息正文 1000 字上限）', () => {
+  it('1000 字以内通过，超过 1000 字报出当前字数与需删减字数', () => {
+    expect(validateNewspicContent('字'.repeat(1000))).toBeNull();
+
+    const error = validateNewspicContent('字'.repeat(1001));
+    expect(error).toContain('图片消息正文 1001 字');
+    expect(error).toContain('1000 字上限');
+    expect(error).toContain('至少需删减 1 字');
+    expect(error).toContain('图文消息');
+  });
+
+  it('代码块里的文字也计入正文，不能只统计围栏外的说明文字', () => {
+    const rendered = renderWechatPlainText(`提示词：\n\n\`\`\`\n${'字'.repeat(1000)}\n\`\`\``);
+    expect(validateNewspicContent(rendered.text)).not.toBeNull();
   });
 });
 
@@ -113,5 +130,36 @@ describe('measureWechatBody', () => {
 
     expect(withCard.cardChars).toBeGreaterThan(0);
     expect(withCard.chars - withoutCard.chars).toBe(withCard.cardChars);
+  });
+
+  it('空正文仍然有字数时，能拆出「正文 / 小程序卡片」两部分', () => {
+    const card = {
+      appId: 'wx123',
+      path: 'pages/index/index',
+      title: '获取最新版软件下载地址',
+      desc: '最新绿色软件下载，影视，美图，小说软件应有尽有',
+      image: 'https://images.example/card.jpg',
+      button: '立即打开',
+    };
+    const emptyWithCard = measureWechatBody(buildWechatBody({ markdown: '', card }), '');
+    expect(emptyWithCard.bodyChars).toBe(0);
+    expect(emptyWithCard.cardChars).toBeGreaterThan(1000);
+    expect(emptyWithCard.chars).toBe(emptyWithCard.bodyChars + emptyWithCard.cardChars);
+
+    const emptyWithCoverAndCard = measureWechatBody(
+      buildWechatBody({
+        markdown: '',
+        coverUrl: COVER,
+        bodyCoverPosition: 'top',
+        card,
+      }),
+      '',
+    );
+    // 空文章 + 封面 + 卡片：正文只剩封面块，卡片仍是主要开销
+    expect(emptyWithCoverAndCard.bodyChars).toBeGreaterThan(0);
+    expect(emptyWithCoverAndCard.cardChars).toBe(emptyWithCard.cardChars);
+    expect(emptyWithCoverAndCard.chars).toBe(
+      emptyWithCoverAndCard.bodyChars + emptyWithCoverAndCard.cardChars,
+    );
   });
 });
