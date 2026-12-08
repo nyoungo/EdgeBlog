@@ -26,6 +26,7 @@ import { fetchReadablePage, runToolAgent, searchWeb } from './ai-agent';
 import {
   ensureGeneratedImages,
   extractImagePrompt,
+  isResolvableImageUrl,
   parseTagsJson,
   splitTitleAndBody,
   stripImageFailureNotes,
@@ -33,10 +34,13 @@ import {
 } from './article-text';
 import { buildCoverPrompt, describeCoverImage, generateCoverImage, resolveFallbackCover } from './cover';
 import { nowSql } from './datetime';
+import { withTimeout } from './deadline';
 import { first, run } from './db';
 import type { Env, Role, SessionUser } from './env';
 import { AppError } from './errors';
 import { generateImageToMedia } from './image-gen';
+import { assertRemoteUrl, isPrivateHost, storeImageInMedia } from './media-ingest';
+import { sniffImageMime } from './media-file';
 import { getPostById } from './posts-repo';
 import { resolveTagIds, setPostTags, uniqueSlug } from './posts-write';
 import { countWords, deriveExcerpt } from './sanitize';
@@ -395,6 +399,203 @@ async function createDraftPost(
   return { id, slug };
 }
 
+/* --------------------------------------------------------- 原样转发 */
+
+/** 原样转发的页面体积上限：源页面常内嵌 base64 图，给到 8MB 足够。 */
+const RAW_PAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** base64 图片只认 png/jpeg/webp 等常见位图。 */
+const DATA_IMAGE_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/i;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 抓取原始 HTML（SSRF 防护、跟随重定向后复查主机、体积上限）。 */
+async function fetchRawHtml(
+  rawUrl: string,
+  timeoutMs: number,
+): Promise<{ html: string; finalUrl: string }> {
+  const url = assertRemoteUrl(rawUrl, '原样转发地址');
+  const timeoutMessage = '读取原样转发页面超时，请稍后重试';
+  return withTimeout(
+    async (signal) => {
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          signal,
+          redirect: 'follow',
+          headers: {
+            'user-agent': 'EdgeBlog-Automation/1.0',
+            accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+            'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          },
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') throw err;
+        throw AppError.upstream('无法访问原样转发地址，请检查是否可公开访问');
+      }
+      if (!res.ok) throw AppError.upstream(`读取原样转发页面失败（HTTP ${res.status}）`);
+
+      const finalUrl = res.url || url.toString();
+      try {
+        if (isPrivateHost(new URL(finalUrl).hostname)) {
+          throw AppError.badRequest('不允许访问内网地址（原样转发地址）');
+        }
+      } catch (err) {
+        if (err instanceof AppError) throw err;
+      }
+
+      const declared = Number(res.headers.get('content-length') ?? '0');
+      if (Number.isFinite(declared) && declared > RAW_PAGE_MAX_BYTES) {
+        throw AppError.payloadTooLarge('原样转发页面超过 8MB，无法读取');
+      }
+      const html = await res.text();
+      if (html.length > RAW_PAGE_MAX_BYTES) {
+        throw AppError.payloadTooLarge('原样转发页面超过 8MB，无法读取');
+      }
+      return { html, finalUrl };
+    },
+    timeoutMs,
+    timeoutMessage,
+  );
+}
+
+/** 找到 `from` 之后与起始标签配对的闭合标签位置（支持同名标签嵌套）。 */
+function findMatchingClose(html: string, tag: string, from: number): number {
+  const re = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'gi');
+  re.lastIndex = from;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html)) !== null) {
+    if (match[0].startsWith('</')) {
+      depth -= 1;
+      if (depth === 0) return match.index;
+    } else if (!match[0].endsWith('/>')) {
+      depth += 1;
+    }
+  }
+  return -1;
+}
+
+/** 按 id 选择器取正文块；找不到时退回 `<body>`，再退回整页。 */
+function extractArticleHtml(html: string, selector: string): string {
+  const id = (selector ?? '').trim().replace(/^#/, '');
+  if (id) {
+    const re = new RegExp(
+      `<([a-zA-Z][\\w-]*)\\b[^>]*\\bid\\s*=\\s*(["'])${escapeRegExp(id)}\\2[^>]*>`,
+      'i',
+    );
+    const match = re.exec(html);
+    if (match) {
+      const innerStart = match.index + match[0].length;
+      const close = findMatchingClose(html, match[1] ?? 'div', innerStart);
+      if (close > innerStart) return html.slice(innerStart, close);
+    }
+  }
+  const body = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(html);
+  return body?.[1] ?? html;
+}
+
+/** 去掉脚本、样式、注释与事件属性；原样转发的正文本身已经是内联样式。 */
+function cleanRawArticleHtml(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\s*(script|style|noscript|iframe|object|embed)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<(?:meta|link|base|title)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .trim();
+}
+
+function decodeHtmlText(input: string): string {
+  return input
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 标题优先取 `<title>`，其次 `<h1>`，再退回写作要求。 */
+function extractHtmlTitle(html: string, fallback: string): string {
+  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
+  const h1 = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html)?.[1];
+  const text = decodeHtmlText(title ?? '') || decodeHtmlText(h1 ?? '');
+  return (text || fallback).slice(0, 200);
+}
+
+function base64ToBytes(input: string): Uint8Array {
+  const binary = atob(input.replace(/\s+/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * 把正文里的图片落到媒体库：
+ *   * `data:image/...;base64,...` → 解码后写 R2 + `media`，换成 `/media/...`；
+ *   * 协议相对地址 `//host/x.png` → 补成 https；
+ *   * 其余不可解析的地址直接丢掉（微信推送会因此失败）。
+ *
+ * 只替换 `src` 的取值，作者写的宽高、圆角等属性保持不动。
+ */
+async function inlineRawImages(
+  env: Env,
+  html: string,
+): Promise<{ html: string; firstUrl: string | null; images: number; dropped: number }> {
+  const parts: string[] = [];
+  let last = 0;
+  let firstUrl: string | null = null;
+  let images = 0;
+  let dropped = 0;
+  let seq = 0;
+  const re = /<img\b[^>]*>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(html)) !== null) {
+    const tag = match[0];
+    parts.push(html.slice(last, match.index));
+    last = match.index + tag.length;
+
+    const srcMatch = /\bsrc\s*=\s*("([^"]*)"|'([^']*)')/i.exec(tag);
+    const rawSrc = (srcMatch?.[2] ?? srcMatch?.[3] ?? '').trim();
+    if (!rawSrc) {
+      dropped += 1;
+      continue;
+    }
+
+    let src = rawSrc.startsWith('//') ? `https:${rawSrc}` : rawSrc;
+    const data = DATA_IMAGE_RE.exec(src);
+    if (data) {
+      let stored: { url: string } | null = null;
+      try {
+        const bytes = base64ToBytes(data[2] ?? '');
+        const mime = sniffImageMime(bytes.slice(0, 32)) ?? data[1] ?? '';
+        if (!mime || bytes.byteLength === 0) throw AppError.unsupportedMedia('内嵌图片格式无法识别');
+        seq += 1;
+        stored = await storeImageInMedia(env, bytes, mime, `raw-article-${seq}`);
+      } catch (err) {
+        throw AppError.upstream(`原样转发：内嵌图片转存失败（${errorMessage(err)}）`);
+      }
+      src = stored.url;
+    }
+
+    if (!isResolvableImageUrl(src)) {
+      dropped += 1;
+      continue;
+    }
+    images += 1;
+    if (!firstUrl) firstUrl = src;
+    parts.push(srcMatch ? tag.replace(srcMatch[0], `src="${src}"`) : tag);
+  }
+
+  parts.push(html.slice(last));
+  return { html: parts.join(''), firstUrl, images, dropped };
+}
+
 /* --------------------------------------------------------- 节点执行 */
 
 interface NodeOutcome {
@@ -454,6 +655,35 @@ async function runNode(
       }
       const failed = failures.length > 0 ? `，${failures.length} 个失败` : '';
       return { detail: `读取 ${ok} 个页面${failed}` };
+    }
+
+    case 'raw': {
+      // 原样转发：不调用 AI，唯一要做的取舍是「把内嵌图落到媒体库」，
+      // 否则 base64 会顶穿微信 2 万字符上限，也无法交给 uploadimg。
+      const rawUrl = fillTemplate(ctx, node.rawUrl ?? '').trim();
+      if (!rawUrl) throw AppError.badRequest('「原样转发」需要填写页面地址');
+      const fallbackTitle = deriveExcerpt(task.prompt, 40) || task.name;
+      const { html: pageHtml } = await fetchRawHtml(rawUrl, budgetFor(deadline, 120_000));
+      const block = extractArticleHtml(pageHtml, node.rawSelector ?? 'wx-article');
+      const cleaned = cleanRawArticleHtml(block);
+      if (!cleaned.trim()) {
+        throw AppError.upstream('原样转发：页面里没有取到正文，请检查地址或「正文块选择器」');
+      }
+      const title = extractHtmlTitle(pageHtml, fallbackTitle);
+      const { html, firstUrl, images, dropped } = await inlineRawImages(env, cleaned);
+      ctx.title = title;
+      ctx.contentMd = html;
+      ctx.articleKey = nodeVariableKey(node);
+      if (firstUrl) ctx.coverUrl = firstUrl;
+      setNodeVars(ctx, node, {
+        title,
+        content: html,
+        excerpt: deriveExcerpt(html),
+      });
+      const droppedText = dropped > 0 ? `，跳过 ${dropped} 个无法识别的图片` : '';
+      return {
+        detail: `原样转发《${title}》${countWords(html)} 字，内嵌图 ${images} 张${droppedText}`,
+      };
     }
 
     case 'search': {
@@ -722,6 +952,20 @@ async function runNode(
   }
 }
 
+/** 只有真正会调用模型的节点才要求 AI 已启用；`raw` / `publish` / `wechat` 不算。 */
+function workflowNeedsAi(nodes: AutomationWorkflowNode[]): boolean {
+  return nodes.some((node) => {
+    if (!node.enabled) return false;
+    if (node.type === 'outline' || node.type === 'article' || node.type === 'image') return true;
+    if (node.type === 'cover') {
+      const mode = node.coverMode ?? 'ai';
+      if (mode === 'ai' || mode === 'agent') return true;
+      return mode === 'fallback' && node.coverDescribe === true;
+    }
+    return false;
+  });
+}
+
 /* --------------------------------------------------------- 引擎入口 */
 
 /**
@@ -735,14 +979,15 @@ export async function runAutomationWorkflow(
   task: AutomationTask,
   workflowInput: AutomationWorkflowNode[],
 ): Promise<WorkflowResult> {
-  const ai = await readAiSettings(env);
-  if (!ai.enabled) {
-    throw AppError.badRequest('AI 功能尚未启用，请先在「AI 设置」中开启');
-  }
-
   const nodes = normalizeWorkflow(workflowInput);
   const invalid = validateWorkflow(nodes);
   if (invalid) throw AppError.badRequest(invalid);
+
+  const ai = await readAiSettings(env);
+  // 「原样转发」流程完全不碰模型，AI 没开也应该能跑。
+  if (workflowNeedsAi(nodes) && !ai.enabled) {
+    throw AppError.badRequest('AI 功能尚未启用，请先在「AI 设置」中开启');
+  }
 
   const ctx = emptyContext();
   const steps: AutomationWorkflowStep[] = [];

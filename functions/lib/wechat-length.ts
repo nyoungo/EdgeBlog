@@ -13,9 +13,11 @@
 import type { WechatLengthReport, WechatSettings } from '@shared/types';
 import {
   insertBodyCover,
+  looksLikeHtmlDocument,
   measureWechatContent,
   renderMiniprogramCard,
   renderWechatContent,
+  renderWechatHtmlContent,
   substituteWechatImages,
   WECHAT_CONTENT_MAX_BYTES,
   WECHAT_CONTENT_MAX_CHARS,
@@ -81,7 +83,11 @@ export function buildWechatBody(input: {
   bodyCoverPosition?: WechatSettings['bodyCoverPosition'];
   card?: WechatMiniProgramCard | null;
 }): WechatBody {
-  const rendered = renderWechatContent(input.markdown ?? '');
+  // 「原样转发」的文章存的就是公众号可用的 HTML，不能再过 marked（会把标签丢光）。
+  const markdown = input.markdown ?? '';
+  const rendered = looksLikeHtmlDocument(markdown)
+    ? renderWechatHtmlContent(markdown)
+    : renderWechatContent(markdown);
   const images: WechatBodyImage[] = rendered.images.map((url, index) => ({
     url,
     label: `第 ${index + 1} 张正文图片(${url})`,

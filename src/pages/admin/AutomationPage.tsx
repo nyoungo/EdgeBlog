@@ -782,7 +782,7 @@ function WorkflowEditor({
 
       {nodes.length === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-border p-3 text-xs text-faint">
-          还没有节点。至少添加「正文」与「发布」两个节点。
+          还没有节点。至少添加「正文」（或「原样转发」）与「发布」两个节点。
         </p>
       ) : (
         <div className="mt-3 space-y-2">
@@ -1017,6 +1017,29 @@ function NodeFields({
             value={node.maxChars ?? 3000}
             onChange={(e) => patch({ maxChars: Number.parseInt(e.target.value, 10) || 3000 })}
             hint="超出的部分会被截断，避免上下文过长"
+          />
+        </>
+      );
+
+    case 'raw':
+      return (
+        <>
+          <Input
+            label="页面地址"
+            value={node.rawUrl ?? ''}
+            onChange={(e) => patch({ rawUrl: e.target.value })}
+            placeholder="https://example.com/output/new.html"
+            maxLength={1000}
+            hint="抓取整页 HTML，不做 AI 改写；支持 {{节点.变量}}"
+            wrapperClassName="sm:col-span-2"
+          />
+          <Input
+            label="正文块选择器（id）"
+            value={node.rawSelector ?? ''}
+            onChange={(e) => patch({ rawSelector: e.target.value })}
+            placeholder="wx-article"
+            maxLength={200}
+            hint="取该 id 元素的内部 HTML；留空或找不到时退回整页 body"
           />
         </>
       );

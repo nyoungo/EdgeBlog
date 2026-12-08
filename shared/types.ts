@@ -223,6 +223,7 @@ export type AutomationPublishMode = 'draft' | 'publish';
  * 工作流节点类型。
  *
  *   fetch   读取链接（fetch_web_page）
+ *   raw     原样转发（抓 HTML 不改写）
  *   search  联网搜索（web_search）
  *   outline 大纲
  *   article 正文
@@ -234,6 +235,7 @@ export type AutomationPublishMode = 'draft' | 'publish';
  */
 export type AutomationWorkflowNodeType =
   | 'fetch'
+  | 'raw'
   | 'search'
   | 'outline'
   | 'article'
@@ -261,10 +263,14 @@ export interface AutomationWorkflowNode {
   key?: string;
   /** 自定义名称，留空用类型默认名。 */
   label?: string;
-  /** fetch：固定链接；留空则自动从写作要求里提取。 */
+  /** fetch：固定链接；留空则自动从写作要求里提取。raw：原样转发地址。 */
   urls?: string[];
   /** fetch：单页正文的字符上限。 */
   maxChars?: number;
+  /** raw：要原样转发（不做 AI 改写）的页面地址。 */
+  rawUrl?: string;
+  /** raw：正文块的 id/选择器；留空时取 `wx-article` 或整个 body。 */
+  rawSelector?: string;
   /** search：关键词；留空则取写作要求前 60 字。 */
   query?: string;
   /** search：结果条数。 */

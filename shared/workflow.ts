@@ -20,6 +20,7 @@ import type {
 
 export const WORKFLOW_NODE_TYPES: AutomationWorkflowNodeType[] = [
   'fetch',
+  'raw',
   'search',
   'outline',
   'article',
@@ -56,6 +57,11 @@ export const WORKFLOW_NODE_OUTPUTS: Record<AutomationWorkflowNodeType, WorkflowO
     { name: 'text', label: '页面正文（拼接）' },
     { name: 'urls', label: '实际读取的链接' },
     { name: 'count', label: '成功页面数' },
+  ],
+  raw: [
+    { name: 'title', label: '文章标题' },
+    { name: 'content', label: '正文 HTML（原样）' },
+    { name: 'excerpt', label: '纯文本摘要' },
   ],
   search: [
     { name: 'text', label: '搜索结果摘要' },
@@ -94,6 +100,12 @@ export const WORKFLOW_NODE_META: Record<AutomationWorkflowNodeType, WorkflowNode
     label: '读取链接',
     summary: '抓取写作要求里的链接正文，作为写作素材',
     hint: '链接留空时自动提取「写作要求」中的 http(s) 链接；全部读取失败会让本次执行失败，避免凭空编内容。',
+    icon: 'link',
+  },
+  raw: {
+    label: '原样转发',
+    summary: '抓取页面 HTML，不做 AI 改写，直接作为正文',
+    hint: '不调用 AI：默认取 <div id="wx-article"> 的内容，也可填写别的 id/选择器；内嵌 base64 图片会转存到媒体库，文章封面取正文第一张图。',
     icon: 'link',
   },
   search: {
@@ -257,6 +269,8 @@ function mapNodeTextFields(
   switch (node.type) {
     case 'fetch':
       return { ...node, urls: (node.urls ?? []).map(fn) };
+    case 'raw':
+      return { ...node, rawUrl: fn(node.rawUrl ?? '') };
     case 'search':
       return { ...node, query: fn(node.query ?? '') };
     case 'outline':
@@ -279,6 +293,8 @@ function nodeTemplateTexts(node: AutomationWorkflowNode): string[] {
   switch (node.type) {
     case 'fetch':
       return node.urls ?? [];
+    case 'raw':
+      return node.rawUrl ? [node.rawUrl] : [];
     case 'search':
       return node.query ? [node.query] : [];
     case 'outline':
@@ -421,21 +437,23 @@ export function createWorkflowNode(
   const defaults: AutomationWorkflowNode =
     type === 'fetch'
       ? { ...base, urls: [], maxChars: 3000 }
-      : type === 'search'
-        ? { ...base, query: '', limit: 5 }
-        : type === 'outline'
-          ? { ...base, instruction: '' }
-          : type === 'article'
+      : type === 'raw'
+        ? { ...base, rawUrl: '', rawSelector: 'wx-article' }
+        : type === 'search'
+          ? { ...base, query: '', limit: 5 }
+          : type === 'outline'
             ? { ...base, instruction: '' }
-            : type === 'image'
-              ? { ...base, prompt: '', count: 1 }
-              : type === 'cover'
-                ? { ...base, coverMode: 'ai', coverPrompt: '', coverUrl: null, coverDescribe: false }
-                : type === 'review'
-                  ? { ...base, minChars: 200, requireImage: false }
-                  : type === 'publish'
-                    ? { ...base, publishMode: 'draft' }
-                    : { ...base, wechatArticleType: 'news' };
+            : type === 'article'
+              ? { ...base, instruction: '' }
+              : type === 'image'
+                ? { ...base, prompt: '', count: 1 }
+                : type === 'cover'
+                  ? { ...base, coverMode: 'ai', coverPrompt: '', coverUrl: null, coverDescribe: false }
+                  : type === 'review'
+                    ? { ...base, minChars: 200, requireImage: false }
+                    : type === 'publish'
+                      ? { ...base, publishMode: 'draft' }
+                      : { ...base, wechatArticleType: 'news' };
   return { ...defaults, ...overrides, id: overrides.id ?? defaults.id, type };
 }
 
@@ -536,6 +554,11 @@ export function normalizeWorkflow(input: unknown): AutomationWorkflowNode[] {
         node.maxChars = clampInt(source.maxChars, 500, 10_000, 3000);
         break;
       }
+      case 'raw':
+        // 允许 {{变量}}：运行到该节点时才做插值，保存阶段只做长度限制。
+        node.rawUrl = cleanString(source.rawUrl, 1000);
+        node.rawSelector = cleanString(source.rawSelector, 200);
+        break;
       case 'search':
         node.query = cleanString(source.query, 200);
         node.limit = clampInt(source.limit, 1, 10, 5);
@@ -622,7 +645,10 @@ export function workflowLegacyFields(nodes: AutomationWorkflowNode[]): WorkflowL
 export function validateWorkflow(nodes: AutomationWorkflowNode[]): string | null {
   if (nodes.length === 0) return '工作流至少需要一个节点';
   const enabled = nodes.filter((node) => node.enabled);
-  if (!enabled.some((node) => node.type === 'article')) return '工作流缺少启用的「正文」节点';
+  // 「正文」与「原样转发」都能产出 content_md，二者取其一即可。
+  if (!enabled.some((node) => node.type === 'article' || node.type === 'raw')) {
+    return '工作流缺少启用的「正文」或「原样转发」节点';
+  }
   if (!enabled.some((node) => node.type === 'publish')) return '工作流缺少启用的「发布」节点';
   return validateWorkflowVariables(nodes);
 }

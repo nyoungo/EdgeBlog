@@ -226,6 +226,27 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 - 正文被配图 / 质检改写后要调 `syncArticleVars()`,否则 `{{article.content}}` 会停在
   加图之前的版本。
 
+### 「原样转发」节点：不经过 AI，也不经过 marked
+
+有些来源页（例如 `tech-news-daily` 的 `output/new.html`）本身就是公众号可用的内联样式
+HTML。让 `article` 节点「一字不改地输出」是做不到的（它固定走 `aiChatStream`），所以
+新增了 `raw` 节点与一条 HTML 直通链路：
+
+- `shared/workflow.ts` / `shared/types.ts` 增加 `raw` 节点（`rawUrl` + `rawSelector`），
+  `validateWorkflow()` 接受「`article` 或 `raw`」；
+- `functions/lib/workflow.ts` 的 `case 'raw'` 只做四件事：抓 HTML、按 id 取正文块、
+  把 `data:image/...;base64,...` 解码后 `storeImageInMedia()`（换成 `/media/...`）、
+  写入 `content_md`。**不要**把图片写进 `ctx.images`：那会让 `ensureGeneratedImages()`
+  往 HTML 里追加 Markdown 图片语法；
+- `buildWechatBody()` 用 `looksLikeHtmlDocument()` 分流，HTML 走
+  `renderWechatHtmlContent()`（保留内联样式、清 script/style/on*、`<img>` 换占位符），
+  Markdown 仍走 marked；`countWords` / `deriveExcerpt` 也要先剥标签，否则字数和摘要
+  会把标签、样式算进去；
+- 实测源文件 41 万字符里约 39 万是 4 张 base64 图，转存媒体库后正文只剩 1.4 万字符，
+  才落进微信 2 万字符上限。**别省掉这一步**：直接把整段 base64 推给微信必超限；
+- 没有 AI 节点的流程不应再被 `ai.enabled` 拦住，`workflowNeedsAi()` 只对真正调用模型的
+  节点（大纲/正文/配图/AI 封面/看图描述）返回 true。
+
 ### 「看图写文」:视觉输入走 content parts,且封面必须先于正文解析
 
 `ChatMessage.content` 原来只接受字符串,视觉模型需要 OpenAI 风格的分片:

@@ -247,6 +247,59 @@ export function renderWechatContent(markdown: string): WechatRenderedContent {
   return { html, images };
 }
 
+/**
+ * 判断正文是不是「原样转发」存的 HTML 文档。
+ *
+ * 只认明显的块级标签开头或编辑器约定的 `wx-article` 容器，避免把以 `<`
+ * 开头的普通 Markdown（例如一行引用或尖括号示例）误判成 HTML。
+ */
+export function looksLikeHtmlDocument(text: string): boolean {
+  const value = (text ?? '').trimStart();
+  if (!value.startsWith('<')) return false;
+  return (
+    /^<(?:!doctype|html|body|div|section|article|main|p|h[1-6]|table|ul|ol|blockquote|pre)\b/i.test(
+      value,
+    ) || /\bid=["']wx-article["']/i.test(text)
+  );
+}
+
+/** 内联样式里的危险属性：事件处理器、`javascript:` 协议。 */
+function stripUnsafeAttributes(html: string): string {
+  return html
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s(?:href|src)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*'|javascript:[^\s>]+)/gi, '');
+}
+
+/**
+ * 原样转发的正文渲染：保留作者写的内联样式，只做必要清理。
+ *
+ * 与 `renderWechatContent` 的区别是**不经过 marked**——原样转发的 HTML 本来
+ * 就是公众号编辑器可接受的形态，再过一遍 Markdown 只会把标签全部丢掉。
+ * 这里仍然清掉 `<script>/<style>`、注释、`on*` 事件与 `javascript:` 协议，
+ * 并把 `<img>` 换成统一占位符，交给调用方上传 `media/uploadimg` 后回填。
+ */
+export function renderWechatHtmlContent(html: string): WechatRenderedContent {
+  const images: string[] = [];
+  let out = (html ?? '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\s*(script|style|noscript|iframe|object|embed|svg)[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+    .replace(/<(?:meta|link|base|title)\b[^>]*\/?>/gi, '')
+    .replace(/<\/?(?:html|body|head)\b[^>]*>/gi, '');
+
+  out = stripUnsafeAttributes(out);
+
+  out = out.replace(/<img\b[^>]*>/gi, (tag) => {
+    const match = /\bsrc\s*=\s*("([^"]*)"|'([^']*)')/i.exec(tag);
+    const src = (match?.[2] ?? match?.[3] ?? '').trim();
+    if (!src) return '';
+    const index = images.length;
+    images.push(src);
+    return `<img src="${WX_IMAGE_PLACEHOLDER}${index}}}" style="max-width:100%;height:auto;display:block;margin:8px auto;" />`;
+  });
+
+  return { html: out.trim(), images };
+}
+
 /** marked 渲染文本时会转义的常见实体；用于把 HTML 还原成纯文本。 */
 const HTML_ENTITIES: Record<string, string> = {
   amp: '&',

@@ -481,6 +481,15 @@ describe('normalizeWorkflow', () => {
     expect(normalizeWorkflow('not json')).toEqual([]);
     expect(normalizeWorkflow(null)).toEqual([]);
   });
+
+  it('保留「原样转发」节点的地址与正文块选择器', () => {
+    const nodes = normalizeWorkflow([
+      { type: 'raw', rawUrl: 'https://example.com/output/new.html', rawSelector: 'wx-article' },
+    ]);
+    expect(nodes[0]?.type).toBe('raw');
+    expect(nodes[0]?.rawUrl).toBe('https://example.com/output/new.html');
+    expect(nodes[0]?.rawSelector).toBe('wx-article');
+  });
 });
 
 describe('工作流变量', () => {
@@ -553,6 +562,13 @@ describe('validateWorkflow', () => {
     expect(
       validateWorkflow([createWorkflowNode('article'), createWorkflowNode('publish')]),
     ).toBeNull();
+  });
+
+  it('「原样转发」可以替代正文节点', () => {
+    expect(
+      validateWorkflow([createWorkflowNode('raw'), createWorkflowNode('publish')]),
+    ).toBeNull();
+    expect(validateWorkflow([createWorkflowNode('raw')])).toContain('发布');
   });
 });
 

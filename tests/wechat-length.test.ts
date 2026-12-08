@@ -85,6 +85,33 @@ describe('buildWechatBody', () => {
   });
 });
 
+describe('原样转发的 HTML 正文', () => {
+  it('保留内联样式，并把 <img> 换成可回填的占位符', () => {
+    const html =
+      '<div id="wx-article"><section style="background:#16181d"><p style="color:#fbf8f2">你好</p></section><img src="/media/a.png" style="width:100%"></div>';
+    const body = buildWechatBody({ markdown: html });
+
+    expect(body.html).toContain('background:#16181d');
+    expect(body.html).toContain('color:#fbf8f2');
+    expect(body.html).toContain('{{WXIMG:0}}');
+    expect(body.images).toHaveLength(1);
+    expect(body.images[0]?.url).toBe('/media/a.png');
+    expect(measureWechatBody(body, html).ok).toBe(true);
+  });
+
+  it('清掉 script / style / 事件属性，正文不受影响', () => {
+    const html =
+      '<div id="wx-article"><script>alert(1)</script><style>.x{color:red}</style><p onclick="evil()" style="color:red">正文</p></div>';
+    const body = buildWechatBody({ markdown: html });
+
+    expect(body.html).not.toContain('<script');
+    expect(body.html).not.toContain('<style');
+    expect(body.html).not.toContain('onclick');
+    expect(body.html).toContain('正文');
+    expect(body.html).toContain('style="color:red"');
+  });
+});
+
 describe('measureWechatBody', () => {
   it('字符数按渲染后的 HTML 计算,并随图片地址估算增加', () => {
     const markdown = '# 标题\n\n一段正文,带 ![图](https://images.example/a.png) 图片。';

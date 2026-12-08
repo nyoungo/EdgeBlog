@@ -65,7 +65,43 @@ export function stripMarkdown(markdown: string): string {
  * `keepBlocks` 为真时保留代码块与表格内容（字数统计），为假时整段丢弃
  * （摘要、meta 描述只需要自然语言，混进代码或表格会很难看）。
  */
+/** 粗略判断正文是不是「原样转发」存的 HTML，避免把标签当正文统计。 */
+function looksLikeHtmlBody(text: string): boolean {
+  const value = text.trimStart();
+  if (!value.startsWith('<')) return false;
+  return (
+    /^<(?:!doctype|html|body|div|section|article|main|p|h[1-6]|table|ul|ol|blockquote|pre)\b/i.test(
+      value,
+    ) || /\bid=["']wx-article["']/i.test(text)
+  );
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  '&nbsp;': ' ',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&apos;': "'",
+};
+
+/** HTML → 纯文本：丢脚本/样式/注释与标签，保留可见文字。 */
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<\s*(script|style|noscript)[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(?:nbsp|amp|lt|gt|quot|#39|apos);/gi, (entity) => HTML_ENTITIES[entity.toLowerCase()] ?? entity)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function flattenMarkdown(markdown: string, keepBlocks: boolean): string {
+  // 原样转发的文章存的是 HTML：先把标签剥掉，否则字数/摘要会把 style、
+  // base64（已转存，不会出现）和标签全算进去。Markdown 规则不再套用。
+  if (looksLikeHtmlBody(markdown)) return htmlToPlainText(markdown);
+
   let text: string;
   if (keepBlocks) {
     // 去掉围栏行本身，保留围栏里的内容。
