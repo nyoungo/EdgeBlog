@@ -288,10 +288,10 @@ export function PostDetailPage() {
               <TableOfContents entries={toc} />
             </div>
           </aside>
-          <div className="mx-auto w-full min-w-0 max-w-3xl">{articleContent}</div>
+          <div className="mx-auto w-full min-w-0 max-w-4xl">{articleContent}</div>
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-3xl">{articleContent}</div>
+        <div className="mx-auto w-full max-w-4xl">{articleContent}</div>
       )}
     </article>
   );
