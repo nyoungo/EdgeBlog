@@ -155,7 +155,7 @@ export function PostDetailPage() {
         ) : (
           <span className="eb-kicker">文章</span>
         )}
-        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-[2.75rem]">
+        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-[3.5rem] tracking-tight text-fg sm:text-4xl lg:text-[2.75rem]">
           {detail.title}
         </h1>
         {detail.excerpt && (
@@ -225,8 +225,14 @@ export function PostDetailPage() {
         )}
 
         {features.prevNext && (detail.prev || detail.next) && (
-          <nav className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">
-            {detail.prev ? (
+          <nav
+            className={
+              detail.prev && detail.next
+                ? 'mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2'
+                : 'mt-8 sm:mt-10'
+            }
+          >
+            {detail.prev && (
               <Link
                 to={`/posts/${detail.prev.slug}`}
                 className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
@@ -239,8 +245,6 @@ export function PostDetailPage() {
                   {detail.prev.title}
                 </p>
               </Link>
-            ) : (
-              <span className="hidden sm:block" />
             )}
             {detail.next && (
               <Link
