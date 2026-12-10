@@ -114,7 +114,7 @@
     margin-top: 0.35em;
   }
   .prose-article blockquote {
-    @apply border-l-2 border-brand/40 pl-4 italic text-muted;
+    @apply rounded-r-xl border-l-2 border-brand/40 bg-surface-2/70 py-2.5 pl-4 pr-4 italic text-muted;
   }
   .prose-article code:not(pre code) {
     @apply rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.85em] text-fg;

@@ -51,6 +51,14 @@ export function relativeTime(value: string | null | undefined, locale = 'zh-CN')
   return '';
 }
 
+/**
+ * 估算阅读时长（分钟）。`word_count` 对中文按字符、英文按词统计，
+ * 统一按 350 字/分钟估算；没有字数时至少显示 1 分钟，避免出现「0 分钟」。
+ */
+export function readingMinutes(wordCount: number | null | undefined): number {
+  return Math.max(1, Math.ceil((wordCount ?? 0) / 350));
+}
+
 export function formatNumber(value: number | null | undefined): string {
   const n = value ?? 0;
   if (n < 1000) return String(n);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { PostDetail } from '@shared/types';
 import { ApiError, api } from '../lib/api';
-import { formatDate, formatNumber } from '../lib/format';
+import { formatDate, formatNumber, readingMinutes } from '../lib/format';
 import { useAsync, useDocumentTitle, useMetaDescription } from '../hooks';
 import { useSettings } from '../providers/SettingsProvider';
 import { buttonStyles } from '../components/ui/Button';
@@ -111,6 +111,7 @@ export function PostDetailPage() {
 
   const showToc = features.toc && toc.length >= 2;
   const published = detail.published_at ?? detail.created_at;
+  const minutes = readingMinutes(detail.word_count);
 
   return (
     <article className="container-page py-8 sm:py-12">
@@ -140,25 +141,34 @@ export function PostDetailPage() {
         )}
       </nav>
 
-      <header>
-        {detail.column ? (
-          <Link
-            to={`/columns/${detail.column.slug}`}
-            className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
-          >
-            <Icon name="columns" size={12} />
-            专栏 · {detail.column.name}
-          </Link>
-        ) : (
-          <span className="eb-kicker">文章</span>
-        )}
-        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-5xl">
-          {detail.title}
-        </h1>
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-faint sm:mt-5">
+      {/* 文章头部：标题 + 导语 + 元信息。封面不再置顶，留给社交卡片（og:image）使用。 */}
+      <header className="border-b border-border/70 pb-7 sm:pb-9">
+        <div className="max-w-3xl">
+          {detail.column ? (
+            <Link
+              to={`/columns/${detail.column.slug}`}
+              className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
+            >
+              <Icon name="columns" size={12} />
+              专栏 · {detail.column.name}
+            </Link>
+          ) : (
+            <span className="eb-kicker">文章</span>
+          )}
+          <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-5xl">
+            {detail.title}
+          </h1>
+          {detail.excerpt && (
+            <p className="mt-4 max-w-[54ch] text-base leading-relaxed text-muted sm:mt-5 sm:text-lg">
+              {detail.excerpt}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-faint sm:mt-7">
           {detail.author_name && (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="flex size-6 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-brand-fg">
+            <span className="inline-flex items-center gap-2 text-muted">
+              <span className="flex size-7 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-brand-fg">
                 {detail.author_name.slice(0, 1).toUpperCase()}
               </span>
               {detail.author_name}
@@ -168,33 +178,25 @@ export function PostDetailPage() {
             <Icon name="calendar" size={13} />
             {formatDate(published, settings.site.locale)}
           </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Icon name="clock" size={13} />
+            约 {minutes} 分钟
+          </span>
           {features.views && (
             <span className="inline-flex items-center gap-1.5">
               <Icon name="eye" size={13} />
               {formatNumber(detail.views)}
             </span>
           )}
+          <div className="ml-auto">
+            <ShareButtons title={detail.title} slug={detail.slug} />
+          </div>
         </div>
       </header>
 
-      {detail.cover_url && (
-        // Fixed aspect box reserves the space before the image loads (no CLS).
-        <div className="mt-6 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface-2 shadow-card sm:mt-8 sm:aspect-[16/9]">
-          <img
-            src={detail.cover_url}
-            alt={detail.title}
-            // Hero image: it is the LCP element, so decode it with priority
-            // instead of lazily.
-            fetchPriority="high"
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-        </div>
-      )}
-
       {showToc && (
         // Long reads used to have no navigation at all on phones.
-        <details className="mt-6 rounded-2xl bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 lg:hidden">
+        <details className="mt-6 rounded-2xl border border-border/70 bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 lg:hidden">
           <summary className="cursor-pointer list-none text-sm font-semibold text-fg">
             <span className="inline-flex items-center gap-1.5">
               <Icon name="list" size={15} />
@@ -209,51 +211,51 @@ export function PostDetailPage() {
 
       <div className="mt-8 flex gap-10 sm:mt-10">
         <div className="min-w-0 flex-1">
-          <Prose markdown={detail.content_md ?? ''} html={html} className="max-w-content" />
+          <Prose markdown={detail.content_md ?? ''} html={html} className="max-w-reading" />
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 pt-2 sm:mt-10">
-            <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {detail.tags.length > 0 && (
+            <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-border/70 pt-6">
               {detail.tags.map((tag) => (
                 <Link
                   key={tag.id}
                   to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
-                  className="text-sm text-muted no-underline transition-colors hover:text-brand"
+                  className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted no-underline shadow-card transition-colors hover:text-brand hover:shadow-lift"
                 >
-                  #{tag.name}
+                  <Icon name="tag" size={12} />
+                  {tag.name}
                 </Link>
               ))}
             </div>
-            <ShareButtons title={detail.title} slug={detail.slug} />
-          </div>
+          )}
 
           {features.prevNext && (detail.prev || detail.next) && (
             <nav className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">
               {detail.prev ? (
                 <Link
                   to={`/posts/${detail.prev.slug}`}
-                  className="group rounded-2xl bg-surface p-4 no-underline shadow-card transition-shadow hover:shadow-lift"
+                  className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
                 >
                   <span className="eb-kicker inline-flex items-center gap-1.5">
                     <Icon name="arrowLeft" size={12} />
                     上一篇
                   </span>
-                  <p className="mt-2 line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
+                  <p className="line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
                     {detail.prev.title}
                   </p>
                 </Link>
               ) : (
-                <span />
+                <span className="hidden sm:block" />
               )}
               {detail.next && (
                 <Link
                   to={`/posts/${detail.next.slug}`}
-                  className="group rounded-2xl bg-surface p-4 text-right no-underline shadow-card transition-shadow hover:shadow-lift"
+                  className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 text-right no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
                 >
-                  <span className="eb-kicker inline-flex items-center gap-1.5">
+                  <span className="eb-kicker inline-flex items-center gap-1.5 self-end">
                     下一篇
                     <Icon name="arrowRight" size={12} />
                   </span>
-                  <p className="mt-2 line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
+                  <p className="line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
                     {detail.next.title}
                   </p>
                 </Link>
@@ -266,7 +268,7 @@ export function PostDetailPage() {
 
         {showToc && (
           <aside className="hidden w-56 shrink-0 lg:block">
-            <div className="rail-sticky">
+            <div className="rail-sticky rounded-2xl border border-border/70 bg-surface/70 p-4 shadow-card">
               <TableOfContents entries={toc} />
             </div>
           </aside>
@@ -274,8 +276,11 @@ export function PostDetailPage() {
       </div>
 
       {features.relatedPosts && detail.related.length > 0 && (
-        <section className="mt-14 sm:mt-20">
-          <h2 className="mb-4 font-heading text-xl tracking-tight text-fg sm:text-2xl">相关文章</h2>
+        <section className="mt-14 border-t border-border/70 pt-10 sm:mt-20 sm:pt-12">
+          <h2 className="mb-5 flex items-baseline gap-3 font-heading text-xl tracking-tight text-fg sm:text-2xl">
+            <span className="eb-kicker">继续阅读</span>
+            相关文章
+          </h2>
           <PostCollection posts={detail.related} />
         </section>
       )}
