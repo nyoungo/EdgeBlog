@@ -193,7 +193,7 @@ export function PostDetailPage() {
 
       {showToc && (
         // 长文在窄屏/中屏上没有侧栏，用折叠面板保留导航。
-        <details className="mt-6 rounded-2xl border border-border/70 bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 xl:hidden">
+        <details className="mt-6 rounded-2xl border border-border/70 bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 lg:hidden">
           <summary className="cursor-pointer list-none text-sm font-semibold text-fg">
             <span className="inline-flex items-center gap-1.5">
               <Icon name="list" size={15} />
@@ -278,13 +278,13 @@ export function PostDetailPage() {
     <article className="container-page py-8 sm:py-12">
       <ReadingProgress />
       {showToc ? (
-        <div className="mx-auto grid w-full max-w-6xl gap-12 xl:grid-cols-[minmax(0,1fr)_15rem]">
-          <div className="mx-auto w-full min-w-0 max-w-3xl">{articleContent}</div>
-          <aside className="hidden xl:block">
+        <div className="mx-auto grid w-full max-w-6xl gap-10 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
+          <aside className="hidden lg:block">
             <div className="rail-sticky rounded-2xl border border-border/70 bg-surface/70 p-4 shadow-card">
               <TableOfContents entries={toc} />
             </div>
           </aside>
+          <div className="mx-auto w-full min-w-0 max-w-3xl">{articleContent}</div>
         </div>
       ) : (
         <div className="mx-auto w-full max-w-3xl">{articleContent}</div>
