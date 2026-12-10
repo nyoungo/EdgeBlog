@@ -155,7 +155,7 @@ export function PostDetailPage() {
         ) : (
           <span className="eb-kicker">文章</span>
         )}
-        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-[3.5rem] tracking-tight text-fg sm:text-4xl lg:text-[2.75rem]">
+        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-[3.5rem] tracking-tight text-fg sm:text-[2.25rem] lg:text-[2.75rem]">
           {detail.title}
         </h1>
         {detail.excerpt && (
