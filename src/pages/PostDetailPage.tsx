@@ -113,9 +113,10 @@ export function PostDetailPage() {
   const published = detail.published_at ?? detail.created_at;
   const minutes = readingMinutes(detail.word_count);
 
-  return (
-    <article className="container-page py-8 sm:py-12">
-      <ReadingProgress />
+  // 单栏阅读版式：面包屑、头部、正文、标签、评论全部共用同一列宽，
+  // 目录只在足够宽的屏幕上作为右侧栏出现，其余尺寸收进顶部折叠面板。
+  const articleContent = (
+    <>
       <nav className="mb-5 flex min-w-0 items-center gap-1.5 text-xs text-faint sm:mb-6">
         <Link to="/" className="no-underline transition-colors hover:text-fg">
           首页
@@ -143,27 +144,23 @@ export function PostDetailPage() {
 
       {/* 文章头部：标题 + 导语 + 元信息。封面不再置顶，留给社交卡片（og:image）使用。 */}
       <header className="border-b border-border/70 pb-7 sm:pb-9">
-        <div className="max-w-3xl">
-          {detail.column ? (
-            <Link
-              to={`/columns/${detail.column.slug}`}
-              className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
-            >
-              <Icon name="columns" size={12} />
-              专栏 · {detail.column.name}
-            </Link>
-          ) : (
-            <span className="eb-kicker">文章</span>
-          )}
-          <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-5xl">
-            {detail.title}
-          </h1>
-          {detail.excerpt && (
-            <p className="mt-4 max-w-[54ch] text-base leading-relaxed text-muted sm:mt-5 sm:text-lg">
-              {detail.excerpt}
-            </p>
-          )}
-        </div>
+        {detail.column ? (
+          <Link
+            to={`/columns/${detail.column.slug}`}
+            className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
+          >
+            <Icon name="columns" size={12} />
+            专栏 · {detail.column.name}
+          </Link>
+        ) : (
+          <span className="eb-kicker">文章</span>
+        )}
+        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-tight tracking-tight text-fg text-balance sm:text-4xl lg:text-[2.75rem]">
+          {detail.title}
+        </h1>
+        {detail.excerpt && (
+          <p className="mt-4 text-base leading-relaxed text-muted sm:mt-5 sm:text-lg">{detail.excerpt}</p>
+        )}
 
         <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-faint sm:mt-7">
           {detail.author_name && (
@@ -195,8 +192,8 @@ export function PostDetailPage() {
       </header>
 
       {showToc && (
-        // Long reads used to have no navigation at all on phones.
-        <details className="mt-6 rounded-2xl border border-border/70 bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 lg:hidden">
+        // 长文在窄屏/中屏上没有侧栏，用折叠面板保留导航。
+        <details className="mt-6 rounded-2xl border border-border/70 bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 xl:hidden">
           <summary className="cursor-pointer list-none text-sm font-semibold text-fg">
             <span className="inline-flex items-center gap-1.5">
               <Icon name="list" size={15} />
@@ -209,70 +206,60 @@ export function PostDetailPage() {
         </details>
       )}
 
-      <div className="mt-8 flex gap-10 sm:mt-10">
-        <div className="min-w-0 flex-1">
-          <Prose markdown={detail.content_md ?? ''} html={html} className="max-w-reading" />
+      <div className="mt-8 sm:mt-10">
+        <Prose markdown={detail.content_md ?? ''} html={html} />
 
-          {detail.tags.length > 0 && (
-            <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-border/70 pt-6">
-              {detail.tags.map((tag) => (
-                <Link
-                  key={tag.id}
-                  to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted no-underline shadow-card transition-colors hover:text-brand hover:shadow-lift"
-                >
-                  <Icon name="tag" size={12} />
-                  {tag.name}
-                </Link>
-              ))}
-            </div>
-          )}
-
-          {features.prevNext && (detail.prev || detail.next) && (
-            <nav className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">
-              {detail.prev ? (
-                <Link
-                  to={`/posts/${detail.prev.slug}`}
-                  className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
-                >
-                  <span className="eb-kicker inline-flex items-center gap-1.5">
-                    <Icon name="arrowLeft" size={12} />
-                    上一篇
-                  </span>
-                  <p className="line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
-                    {detail.prev.title}
-                  </p>
-                </Link>
-              ) : (
-                <span className="hidden sm:block" />
-              )}
-              {detail.next && (
-                <Link
-                  to={`/posts/${detail.next.slug}`}
-                  className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 text-right no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
-                >
-                  <span className="eb-kicker inline-flex items-center gap-1.5 self-end">
-                    下一篇
-                    <Icon name="arrowRight" size={12} />
-                  </span>
-                  <p className="line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
-                    {detail.next.title}
-                  </p>
-                </Link>
-              )}
-            </nav>
-          )}
-
-          {features.comments && <CommentSection postSlug={detail.slug} />}
-        </div>
-
-        {showToc && (
-          <aside className="hidden w-56 shrink-0 lg:block">
-            <div className="rail-sticky rounded-2xl border border-border/70 bg-surface/70 p-4 shadow-card">
-              <TableOfContents entries={toc} />
-            </div>
-          </aside>
+        {detail.tags.length > 0 && (
+          <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-border/70 pt-6">
+            {detail.tags.map((tag) => (
+              <Link
+                key={tag.id}
+                to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
+                className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted no-underline shadow-card transition-colors hover:text-brand hover:shadow-lift"
+              >
+                <Icon name="tag" size={12} />
+                {tag.name}
+              </Link>
+            ))}
+          </div>
         )}
+
+        {features.prevNext && (detail.prev || detail.next) && (
+          <nav className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">
+            {detail.prev ? (
+              <Link
+                to={`/posts/${detail.prev.slug}`}
+                className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
+              >
+                <span className="eb-kicker inline-flex items-center gap-1.5">
+                  <Icon name="arrowLeft" size={12} />
+                  上一篇
+                </span>
+                <p className="line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
+                  {detail.prev.title}
+                </p>
+              </Link>
+            ) : (
+              <span className="hidden sm:block" />
+            )}
+            {detail.next && (
+              <Link
+                to={`/posts/${detail.next.slug}`}
+                className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 text-right no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
+              >
+                <span className="eb-kicker inline-flex items-center gap-1.5 self-end">
+                  下一篇
+                  <Icon name="arrowRight" size={12} />
+                </span>
+                <p className="line-clamp-2 font-heading text-base text-fg transition-colors group-hover:text-brand">
+                  {detail.next.title}
+                </p>
+              </Link>
+            )}
+          </nav>
+        )}
+
+        {features.comments && <CommentSection postSlug={detail.slug} />}
       </div>
 
       {features.relatedPosts && detail.related.length > 0 && (
@@ -283,6 +270,24 @@ export function PostDetailPage() {
           </h2>
           <PostCollection posts={detail.related} />
         </section>
+      )}
+    </>
+  );
+
+  return (
+    <article className="container-page py-8 sm:py-12">
+      <ReadingProgress />
+      {showToc ? (
+        <div className="mx-auto grid w-full max-w-6xl gap-12 xl:grid-cols-[minmax(0,1fr)_15rem]">
+          <div className="mx-auto w-full min-w-0 max-w-3xl">{articleContent}</div>
+          <aside className="hidden xl:block">
+            <div className="rail-sticky rounded-2xl border border-border/70 bg-surface/70 p-4 shadow-card">
+              <TableOfContents entries={toc} />
+            </div>
+          </aside>
+        </div>
+      ) : (
+        <div className="mx-auto w-full max-w-3xl">{articleContent}</div>
       )}
     </article>
   );

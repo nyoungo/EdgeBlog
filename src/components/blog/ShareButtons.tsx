@@ -38,7 +38,6 @@ export function ShareButtons({ title, slug }: { title: string; slug: string }) {
 
   return (
     <div className="flex items-center gap-2">
-      <span className="text-xs text-faint">分享</span>
       <button type="button" onClick={copy} className={btn} aria-label="复制链接" title="复制链接">
         <Icon name={copied ? 'check' : 'copy'} size={16} />
       </button>
