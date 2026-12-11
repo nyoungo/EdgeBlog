@@ -104,8 +104,8 @@ export const WORKFLOW_NODE_META: Record<AutomationWorkflowNodeType, WorkflowNode
   },
   raw: {
     label: '原样转发',
-    summary: '抓取页面 HTML，不做 AI 改写，直接作为正文',
-    hint: '不调用 AI：默认取 <div id="wx-article"> 的内容，也可填写别的 id/选择器；内嵌 base64 图片会转存到媒体库，文章封面取正文第一张图。',
+    summary: '抓取页面 HTML，不做 AI 改写，按 HTML 原样渲染',
+    hint: '不调用 AI：默认取 <div id="wx-article"> 的内容，也可填写别的 id/选择器；正文按 HTML 渲染并保留原页面内联样式，内嵌 base64 图片会转存到媒体库，文章封面取正文第一张图。',
     icon: 'link',
   },
   search: {

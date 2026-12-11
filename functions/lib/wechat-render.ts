@@ -13,6 +13,7 @@
  * 本模块保持纯函数（无 env / 网络），便于单测。
  */
 import { Marked, type Tokens } from 'marked';
+import { looksLikeHtmlBody } from '@shared/content';
 import { escapeHtml } from './sanitize';
 
 /** draft/add 的硬约束（已核对官方文档）。 */
@@ -250,17 +251,12 @@ export function renderWechatContent(markdown: string): WechatRenderedContent {
 /**
  * 判断正文是不是「原样转发」存的 HTML 文档。
  *
- * 只认明显的块级标签开头或编辑器约定的 `wx-article` 容器，避免把以 `<`
- * 开头的普通 Markdown（例如一行引用或尖括号示例）误判成 HTML。
+ * 判定口径收在 `@shared/content`：前台渲染（`src/lib/markdown.ts`）、公众号装配
+ * （`buildWechatBody`）与字数/摘要统计必须一致，否则同一篇文章会在站点与公众号里
+ * 表现成两种样子。这里保留旧名字，避免公众号链路大面积改名。
  */
 export function looksLikeHtmlDocument(text: string): boolean {
-  const value = (text ?? '').trimStart();
-  if (!value.startsWith('<')) return false;
-  return (
-    /^<(?:!doctype|html|body|div|section|article|main|p|h[1-6]|table|ul|ol|blockquote|pre)\b/i.test(
-      value,
-    ) || /\bid=["']wx-article["']/i.test(text)
-  );
+  return looksLikeHtmlBody(text);
 }
 
 /** 内联样式里的危险属性：事件处理器、`javascript:` 协议。 */

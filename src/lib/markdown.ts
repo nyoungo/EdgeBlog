@@ -29,6 +29,8 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { marked, type Tokens } from 'marked';
+import { looksLikeHtmlBody } from '@shared/content';
+import { sanitizeInlineStyle } from './html-content';
 
 /**
  * The ONE place where Markdown becomes HTML. Rendered output is always passed
@@ -191,6 +193,113 @@ export function renderMarkdownHighlighted(md: string): string {
   });
 
   return container.innerHTML;
+}
+
+/**
+ * HTML 正文的标签白名单：在 Markdown 的基础上补公众号排版常用的容器与排版标签。
+ *
+ * `style` 单独放行，属性值再由 `sanitizeInlineStyle()` 逐条过滤；不带 `style` 的话
+ * 「原样转发」的文章会失去字号层级、卡片背景与色块，退化成没有层级的 div。
+ */
+const HTML_ALLOWED_TAGS = Array.from(
+  new Set([
+    ...ALLOWED_TAGS,
+    'section', 'article', 'header', 'footer', 'aside', 'nav', 'main',
+    'dl', 'dt', 'dd', 'font', 'center', 'small', 'big', 'time', 'abbr',
+  ]),
+);
+
+const HTML_ALLOWED_ATTR = Array.from(
+  new Set([
+    ...ALLOWED_ATTR,
+    'style', 'width', 'height', 'align', 'valign', 'bgcolor', 'border',
+    'cellpadding', 'cellspacing', 'color', 'face', 'size',
+  ]),
+);
+
+/** 给没有 id 的标题补锚点——来源页面的 h2 通常没有 id，目录会因此为空。 */
+function ensureHeadingIds(container: HTMLElement): void {
+  const used = new Set<string>();
+  container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6').forEach((heading) => {
+    const existing = heading.id.trim();
+    if (existing && !used.has(existing)) {
+      used.add(existing);
+      return;
+    }
+    const base = slugifyHeading(heading.textContent ?? '');
+    let id = base;
+    let suffix = 2;
+    while (used.has(id)) {
+      id = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    heading.id = id;
+    used.add(id);
+  });
+}
+
+/**
+ * 渲染「原样转发」的 HTML 正文：保留来源页面的内联样式，只做安全清理。
+ *
+ * 与 Markdown 链路的区别是**不过 marked**——正文本来就是 HTML，再过一遍 Markdown
+ * 只会把标签全部丢掉。清理范围：
+ *
+ *   * DOMPurify 去掉 script/style/iframe/form 等可执行内容；
+ *   * `sanitizeInlineStyle()` 逐条过滤内联样式（丢掉定位、脚本与非法 `url()`）；
+ *   * 标题补 id，目录与锚点才可用；
+ *   * 表格包一层 `.table-scroll`、图片懒加载、外链新窗口打开，与 Markdown 保持一致。
+ */
+export function renderHtmlContent(html: string): string {
+  const clean = DOMPurify.sanitize(html ?? '', {
+    ALLOWED_TAGS: HTML_ALLOWED_TAGS,
+    ALLOWED_ATTR: HTML_ALLOWED_ATTR,
+    FORBID_TAGS: [
+      'script', 'style', 'iframe', 'object', 'embed', 'form',
+      'link', 'meta', 'base', 'svg', 'math', 'template', 'noscript',
+    ],
+    FORBID_ATTR: ['onerror', 'onload'],
+  });
+
+  const container = document.createElement('div');
+  container.innerHTML = clean;
+
+  container.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+    const style = sanitizeInlineStyle(el.getAttribute('style') ?? '');
+    if (style) el.setAttribute('style', style);
+    else el.removeAttribute('style');
+  });
+
+  ensureHeadingIds(container);
+
+  container.querySelectorAll<HTMLElement>('table').forEach((table) => {
+    if (table.parentElement?.classList.contains('table-scroll')) return;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'table-scroll';
+    table.replaceWith(wrapper);
+    wrapper.append(table);
+  });
+
+  container.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
+    if (!img.hasAttribute('loading')) img.setAttribute('loading', 'lazy');
+    if (!img.hasAttribute('decoding')) img.setAttribute('decoding', 'async');
+  });
+
+  container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
+    if (!/^https?:\/\//i.test(link.getAttribute('href') ?? '')) return;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer nofollow';
+  });
+
+  return container.innerHTML;
+}
+
+/**
+ * 渲染一篇文章的正文：内容是 HTML 就按 HTML 渲染，是 Markdown 就按 Markdown 渲染。
+ *
+ * 判定口径与公众号推送、字数/摘要统计共用 `@shared/content` 的 `looksLikeHtmlBody()`。
+ */
+export function renderContent(content: string): string {
+  return looksLikeHtmlBody(content) ? renderHtmlContent(content) : renderMarkdownHighlighted(content);
 }
 
 export interface TocEntry {

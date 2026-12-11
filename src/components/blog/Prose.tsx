@@ -1,5 +1,5 @@
 import { useMemo, type MouseEvent } from 'react';
-import { COPY_BUTTON_SELECTOR, extractToc, renderMarkdownHighlighted } from '../../lib/markdown';
+import { COPY_BUTTON_SELECTOR, extractToc, renderContent } from '../../lib/markdown';
 
 /**
  * Last-resort copy path: the async Clipboard API is unavailable in insecure
@@ -46,10 +46,9 @@ async function copyCode(button: HTMLElement) {
 }
 
 /**
- * Renders trusted Markdown → sanitised, highlighted HTML.
- *
- * Pass `html` when the caller already rendered it (e.g. a page that also needs
- * the heading list for a TOC) so the document is not parsed twice.
+ * Renders an article body: HTML bodies keep their own inline styles, Markdown is
+ * rendered + highlighted. Pass `html` when the caller already rendered it (e.g. a
+ * page that also needs the heading list for a TOC) so the body is parsed once.
  */
 export function Prose({
   markdown,
@@ -60,7 +59,7 @@ export function Prose({
   html?: string;
   className?: string;
 }) {
-  const html = useMemo(() => preRendered ?? renderMarkdownHighlighted(markdown), [preRendered, markdown]);
+  const html = useMemo(() => preRendered ?? renderContent(markdown), [preRendered, markdown]);
 
   // Event delegation: the copy buttons live inside sanitised HTML, so they are
   // wired through one handler instead of React nodes.
@@ -78,10 +77,10 @@ export function Prose({
   );
 }
 
-/** Extracts headings from Markdown for a table of contents / read-time cost. */
-export function useMarkdownToc(markdown: string) {
+/** Renders any article body (HTML or Markdown) and extracts headings for a TOC. */
+export function useContentToc(content: string) {
   return useMemo(() => {
-    const html = renderMarkdownHighlighted(markdown);
+    const html = renderContent(content);
     return { html, toc: extractToc(html) };
-  }, [markdown]);
+  }, [content]);
 }

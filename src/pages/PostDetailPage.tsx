@@ -12,7 +12,7 @@ import { PostCollection } from '../components/blog/PostListItem';
 import { TableOfContents } from '../components/blog/TableOfContents';
 import { ShareButtons } from '../components/blog/ShareButtons';
 import { CommentSection } from '../components/blog/CommentSection';
-import { Prose, useMarkdownToc } from '../components/blog/Prose';
+import { Prose, useContentToc } from '../components/blog/Prose';
 
 /** Thin bar at the very top showing how far through the article you are. */
 function ReadingProgress() {
@@ -57,7 +57,7 @@ export function PostDetailPage() {
   const detail = post.data;
 
   // Read the body + headings once (memoised inside the component below).
-  const { html, toc } = useMarkdownToc(detail?.content_md ?? '');
+  const { html, toc } = useContentToc(detail?.content_md ?? '');
 
   useDocumentTitle(detail?.meta_title || detail?.title, settings.site.name);
   useMetaDescription(detail?.meta_description || detail?.excerpt);

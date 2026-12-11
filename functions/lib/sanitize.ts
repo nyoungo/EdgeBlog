@@ -1,4 +1,5 @@
 /** Pure text helpers: slug generation, excerpt/meta derivation, word counting. */
+import { looksLikeHtmlBody } from '@shared/content';
 
 /** Escape a string for safe interpolation into HTML. Used for server-rendered meta. */
 export function escapeHtml(input: string): string {
@@ -59,23 +60,6 @@ export function stripMarkdown(markdown: string): string {
   return flattenMarkdown(markdown, false);
 }
 
-/**
- * 抹掉 Markdown 标记，得到可直接计数的纯文本。
- *
- * `keepBlocks` 为真时保留代码块与表格内容（字数统计），为假时整段丢弃
- * （摘要、meta 描述只需要自然语言，混进代码或表格会很难看）。
- */
-/** 粗略判断正文是不是「原样转发」存的 HTML，避免把标签当正文统计。 */
-function looksLikeHtmlBody(text: string): boolean {
-  const value = text.trimStart();
-  if (!value.startsWith('<')) return false;
-  return (
-    /^<(?:!doctype|html|body|div|section|article|main|p|h[1-6]|table|ul|ol|blockquote|pre)\b/i.test(
-      value,
-    ) || /\bid=["']wx-article["']/i.test(text)
-  );
-}
-
 const HTML_ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
   '&amp;': '&',
@@ -97,6 +81,12 @@ function htmlToPlainText(html: string): string {
     .trim();
 }
 
+/**
+ * 抹掉 Markdown 标记，得到可直接计数的纯文本。
+ *
+ * `keepBlocks` 为真时保留代码块与表格内容（字数统计），为假时整段丢弃
+ * （摘要、meta 描述只需要自然语言，混进代码或表格会很难看）。
+ */
 function flattenMarkdown(markdown: string, keepBlocks: boolean): string {
   // 原样转发的文章存的是 HTML：先把标签剥掉，否则字数/摘要会把 style、
   // base64（已转存，不会出现）和标签全算进去。Markdown 规则不再套用。

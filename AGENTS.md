@@ -226,7 +226,7 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 - 正文被配图 / 质检改写后要调 `syncArticleVars()`,否则 `{{article.content}}` 会停在
   加图之前的版本。
 
-### 「原样转发」节点：不经过 AI，也不经过 marked
+### 「原样转发」节点：正文按「内容格式」渲染，HTML 不过 marked
 
 有些来源页（例如 `tech-news-daily` 的 `output/new.html`）本身就是公众号可用的内联样式
 HTML。让 `article` 节点「一字不改地输出」是做不到的（它固定走 `aiChatStream`），所以
@@ -238,10 +238,20 @@ HTML。让 `article` 节点「一字不改地输出」是做不到的（它固�
   把 `data:image/...;base64,...` 解码后 `storeImageInMedia()`（换成 `/media/...`）、
   写入 `content_md`。**不要**把图片写进 `ctx.images`：那会让 `ensureGeneratedImages()`
   往 HTML 里追加 Markdown 图片语法；
-- `buildWechatBody()` 用 `looksLikeHtmlDocument()` 分流，HTML 走
-  `renderWechatHtmlContent()`（保留内联样式、清 script/style/on*、`<img>` 换占位符），
-  Markdown 仍走 marked；`countWords` / `deriveExcerpt` 也要先剥标签，否则字数和摘要
-  会把标签、样式算进去；
+- **正文格式只判断一次**：`@shared/content` 的 `looksLikeHtmlBody()` 是唯一口径，
+  前台（`src/lib/markdown.ts` 的 `renderContent()`）、`buildWechatBody()` 的
+  `looksLikeHtmlDocument()`、`countWords` / `deriveExcerpt` 都读它。内容是 HTML 就按
+  HTML 渲染，是 Markdown 就按 Markdown 渲染——**不要再写 HTML→Markdown 转换器**：
+  公众号排版的层级、卡片、标签、字号全在内联样式里，转成 Markdown 会把这些全丢掉，
+  站点上只剩一段朴素正文；
+- 前台 HTML 分支：`renderHtmlContent()` 用 DOMPurify 保留 `style`（这是排版本身），
+  再由 `src/lib/html-content.ts` 的 `sanitizeInlineStyle()` 逐条过滤——只丢
+  `position` / `z-index` / `top|left|…`、`behavior`、`content`、`expression()`、
+  `javascript:` 与非法 `url()`，其余排版原样保留；同时给 h2/h3 补 `id`（原页面没有
+  锚点，目录取不到）、表格包 `.table-scroll`、图片懒加载、外链新窗口打开；
+- 公众号 HTML 分支：`renderWechatHtmlContent()` 保留内联样式、清
+  script/style/on*、`<img>` 换占位符；Markdown 仍走 marked。`countWords` /
+  `deriveExcerpt` 要先剥标签，否则字数和摘要会把标签、样式算进去；
 - 实测源文件 41 万字符里约 39 万是 4 张 base64 图，转存媒体库后正文只剩 1.4 万字符，
   才落进微信 2 万字符上限。**别省掉这一步**：直接把整段 base64 推给微信必超限；
 - 没有 AI 节点的流程不应再被 `ai.enabled` 拦住，`workflowNeedsAi()` 只对真正调用模型的
