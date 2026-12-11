@@ -1030,7 +1030,7 @@ function NodeFields({
             onChange={(e) => patch({ rawUrl: e.target.value })}
             placeholder="https://example.com/output/new.html"
             maxLength={1000}
-            hint="抓取整页 HTML，不做 AI 改写；支持 {{节点.变量}}"
+            hint="抓取整页 HTML 并转成 Markdown，不做 AI 改写；支持 {{节点.变量}}"
             wrapperClassName="sm:col-span-2"
           />
           <Input

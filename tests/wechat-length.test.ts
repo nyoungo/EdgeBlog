@@ -85,7 +85,7 @@ describe('buildWechatBody', () => {
   });
 });
 
-describe('原样转发的 HTML 正文', () => {
+describe('旧版原样转发的 HTML 正文', () => {
   it('保留内联样式，并把 <img> 换成可回填的占位符', () => {
     const html =
       '<div id="wx-article"><section style="background:#16181d"><p style="color:#fbf8f2">你好</p></section><img src="/media/a.png" style="width:100%"></div>';

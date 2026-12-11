@@ -48,7 +48,7 @@ describe('stripMarkdown', () => {
   });
 });
 
-describe('原样转发的 HTML 正文', () => {
+describe('旧版原样转发的 HTML 正文', () => {
   const HTML =
     '<div id="wx-article"><p style="color:#333">今天聊三件事：<strong>本地大模型</strong>与 Agent。</p><p>第二段正文，包含一个链接。</p><img src="/media/a.png" style="width:100%"></div>';
 
