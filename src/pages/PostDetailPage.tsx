@@ -158,9 +158,6 @@ export function PostDetailPage() {
         <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-[3.5rem] tracking-tight text-fg sm:text-[2.25rem] lg:text-[2.75rem]">
           {detail.title}
         </h1>
-        {detail.excerpt && (
-          <p className="mt-4 text-base leading-relaxed text-muted sm:mt-5 sm:text-lg">{detail.excerpt}</p>
-        )}
 
         <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-faint sm:mt-7">
           {detail.author_name && (
