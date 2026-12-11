@@ -60,7 +60,7 @@ export const WORKFLOW_NODE_OUTPUTS: Record<AutomationWorkflowNodeType, WorkflowO
   ],
   raw: [
     { name: 'title', label: '文章标题' },
-    { name: 'content', label: '正文 Markdown' },
+    { name: 'content', label: '正文 HTML（原样）' },
     { name: 'excerpt', label: '纯文本摘要' },
   ],
   search: [
@@ -104,8 +104,8 @@ export const WORKFLOW_NODE_META: Record<AutomationWorkflowNodeType, WorkflowNode
   },
   raw: {
     label: '原样转发',
-    summary: '抓取页面正文，转成 Markdown 后直接发布，不做 AI 改写',
-    hint: '不调用 AI：默认取 <div id="wx-article"> 的内容，也可填写别的 id/选择器；HTML 会转成 Markdown（保留标题、列表、引用、代码块与表格），内嵌 base64 图片转存到媒体库，文章封面取正文第一张图。',
+    summary: '抓取页面 HTML，不做 AI 改写，直接作为正文',
+    hint: '不调用 AI：默认取 <div id="wx-article"> 的内容，也可填写别的 id/选择器；内嵌 base64 图片会转存到媒体库，文章封面取正文第一张图。',
     icon: 'link',
   },
   search: {

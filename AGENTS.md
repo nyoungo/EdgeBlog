@@ -226,31 +226,24 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 - 正文被配图 / 质检改写后要调 `syncArticleVars()`,否则 `{{article.content}}` 会停在
   加图之前的版本。
 
-### 「原样转发」节点：抓 HTML → 转 Markdown，不走 AI
+### 「原样转发」节点：不经过 AI，也不经过 marked
 
 有些来源页（例如 `tech-news-daily` 的 `output/new.html`）本身就是公众号可用的内联样式
-HTML。早期是整段存进 `content_md`，但前台用 DOMPurify 渲染时会**丢掉所有 `style`**
-（`FORBID_ATTR` 里有 `style`），页面上只剩一堆没有层级的 `<div>/<section>`，标题、
-卡片、标签全变平。现在 `raw` 节点把 HTML 转成 Markdown 再入库，站点和公众号都走同一套
-Markdown 排版，样式才和站内其它文章一致：
+HTML。让 `article` 节点「一字不改地输出」是做不到的（它固定走 `aiChatStream`），所以
+新增了 `raw` 节点与一条 HTML 直通链路：
 
-- 流程：抓 HTML → 按 id 取正文块（`rawSelector`，默认 `wx-article`）→ 清 script/style/
-  注释/`on*` → 把 `data:image/...;base64,...` 解码后 `storeImageInMedia()`（换成
-  `/media/...`）→ `htmlToMarkdown()` 写入 `content_md`；
-- 转换器在 `functions/lib/html-to-markdown.ts`（纯函数、无 DOM）：自带小型分词器，
-  支持 h1–h6 / 段落 / 有序无序列表（含嵌套）/ 引用 / 围栏代码（保留 `language-*`）/
-  GFM 表格 / 图片 / 链接 / 强调 / `<br>`；正文里的 Markdown 标点会被转义；
-- 公众号内联样式也会识别：`font-weight:600+` → `**…**`、`font-style:italic` → `*…*`、
-  `display:inline-block` 的徽章补一个空格、带 `border-left` 的卡片 div → 引用块
-  （「点评」因此显示成引用样式）、`letter-spacing` 标签里的字间空格收掉；
-- **不要**把图片写进 `ctx.images`：那会让 `ensureGeneratedImages()` 再追加一遍 Markdown
-  图片语法；封面仍取正文第一张图；
-- 实测源文件 41 万字符里约 39 万是 4 张 base64 图，转存媒体库 + 转 Markdown 后正文只剩
-  几千字符，才落进微信 2 万字符上限。**别省掉转存这一步**：直接把整段 base64 推给微信
-  必超限；
-- 老文章里的 `content_md` 仍是 HTML，所以 `buildWechatBody()` 的
-  `looksLikeHtmlDocument()` → `renderWechatHtmlContent()` 分流、`sanitize.ts` 的
-  `looksLikeHtmlBody()` 纯文本兜底都要保留，不能因为新流程改了存储格式就删掉；
+- `shared/workflow.ts` / `shared/types.ts` 增加 `raw` 节点（`rawUrl` + `rawSelector`），
+  `validateWorkflow()` 接受「`article` 或 `raw`」；
+- `functions/lib/workflow.ts` 的 `case 'raw'` 只做四件事：抓 HTML、按 id 取正文块、
+  把 `data:image/...;base64,...` 解码后 `storeImageInMedia()`（换成 `/media/...`）、
+  写入 `content_md`。**不要**把图片写进 `ctx.images`：那会让 `ensureGeneratedImages()`
+  往 HTML 里追加 Markdown 图片语法；
+- `buildWechatBody()` 用 `looksLikeHtmlDocument()` 分流，HTML 走
+  `renderWechatHtmlContent()`（保留内联样式、清 script/style/on*、`<img>` 换占位符），
+  Markdown 仍走 marked；`countWords` / `deriveExcerpt` 也要先剥标签，否则字数和摘要
+  会把标签、样式算进去；
+- 实测源文件 41 万字符里约 39 万是 4 张 base64 图，转存媒体库后正文只剩 1.4 万字符，
+  才落进微信 2 万字符上限。**别省掉这一步**：直接把整段 base64 推给微信必超限；
 - 没有 AI 节点的流程不应再被 `ai.enabled` 拦住，`workflowNeedsAi()` 只对真正调用模型的
   节点（大纲/正文/配图/AI 封面/看图描述）返回 true。
 

@@ -38,7 +38,6 @@ import { withTimeout } from './deadline';
 import { first, run } from './db';
 import type { Env, Role, SessionUser } from './env';
 import { AppError } from './errors';
-import { htmlToMarkdown } from './html-to-markdown';
 import { generateImageToMedia } from './image-gen';
 import { assertRemoteUrl, isPrivateHost, storeImageInMedia } from './media-ingest';
 import { sniffImageMime } from './media-file';
@@ -541,8 +540,7 @@ function base64ToBytes(input: string): Uint8Array {
  *   * 协议相对地址 `//host/x.png` → 补成 https；
  *   * 其余不可解析的地址直接丢掉（微信推送会因此失败）。
  *
- * 只替换 `src` 的取值；宽高、圆角等展示属性随后由 HTML→Markdown 转换丢弃，
- * 站点按自己的图片样式排版。
+ * 只替换 `src` 的取值，作者写的宽高、圆角等属性保持不动。
  */
 async function inlineRawImages(
   env: Env,
@@ -660,8 +658,8 @@ async function runNode(
     }
 
     case 'raw': {
-      // 原样转发：不调用 AI。抓到的公众号排版的 HTML 先转存内嵌图，
-      // 再转成 Markdown——站点与公众号都用同一套 Markdown 渲染，样式才统一。
+      // 原样转发：不调用 AI，唯一要做的取舍是「把内嵌图落到媒体库」，
+      // 否则 base64 会顶穿微信 2 万字符上限，也无法交给 uploadimg。
       const rawUrl = fillTemplate(ctx, node.rawUrl ?? '').trim();
       if (!rawUrl) throw AppError.badRequest('「原样转发」需要填写页面地址');
       const fallbackTitle = deriveExcerpt(task.prompt, 40) || task.name;
@@ -673,22 +671,18 @@ async function runNode(
       }
       const title = extractHtmlTitle(pageHtml, fallbackTitle);
       const { html, firstUrl, images, dropped } = await inlineRawImages(env, cleaned);
-      const contentMd = htmlToMarkdown(html);
-      if (!contentMd.trim()) {
-        throw AppError.upstream('原样转发：正文转换失败，页面里没有可读的文字或图片');
-      }
       ctx.title = title;
-      ctx.contentMd = contentMd;
+      ctx.contentMd = html;
       ctx.articleKey = nodeVariableKey(node);
       if (firstUrl) ctx.coverUrl = firstUrl;
       setNodeVars(ctx, node, {
         title,
-        content: contentMd,
-        excerpt: deriveExcerpt(contentMd),
+        content: html,
+        excerpt: deriveExcerpt(html),
       });
       const droppedText = dropped > 0 ? `，跳过 ${dropped} 个无法识别的图片` : '';
       return {
-        detail: `原样转发《${title}》${countWords(contentMd)} 字，内嵌图 ${images} 张${droppedText}`,
+        detail: `原样转发《${title}》${countWords(html)} 字，内嵌图 ${images} 张${droppedText}`,
       };
     }
 
