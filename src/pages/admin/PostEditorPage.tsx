@@ -23,6 +23,7 @@ import { Centered, Spinner } from '../../components/ui/Feedback';
 import { Section } from '../../components/ui/Section';
 import { Icon } from '../../components/ui/icons';
 import { MediaPicker } from '../../components/admin/MediaPicker';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { MarkdownEditor } from '../../components/admin/MarkdownEditor';
 
 interface FormState {
@@ -495,67 +496,74 @@ export function PostEditorPage() {
           </div>
         </div>
       )}
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
-        <div className="flex items-center gap-3">
-          <Link to="/admin/posts" className="flex h-9 w-9 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg" aria-label="返回">
+      <PageHeader
+        leading={
+          <Link
+            to="/admin/posts"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            aria-label="返回文章列表"
+          >
             <Icon name="arrowLeft" size={18} />
           </Link>
-          <h1 className="text-xl font-bold tracking-tight text-fg">{editing ? '编辑文章' : '新建文章'}</h1>
-        </div>
-        {/* 手机上三个操作挤在一行会溢出，允许换行并让保存按钮留在最后。 */}
-        <div className="flex flex-wrap items-center gap-2">
-          {dirty && (
-            <span className="hidden items-center gap-1.5 text-xs text-warning sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-warning" />
-              未保存
-            </span>
-          )}
-          {wechatReady && wechatLength && (
-            <span
-              className={`hidden items-center gap-1.5 text-xs sm:inline-flex ${
-                wechatLength.ok ? 'text-faint' : 'text-danger'
-              }`}
-              title={`公众号 content ${wechatLength.chars} 字符(上限 ${wechatLength.limitChars},原文 Markdown ${wechatLength.markdownChars} 字符);正文(含封面) ${wechatLength.bodyChars} 字符,小程序卡片 ${wechatLength.cardChars} 字符;可见文字 ${wechatLength.visibleChars} 字符,标签与样式占 ${wechatLength.chars - wechatLength.visibleChars} 字符`}
-            >
-              <Icon name={wechatLength.ok ? 'globe' : 'alert'} size={13} />
-              <span>
-                公众号 {wechatLength.chars} / {wechatLength.limitChars} 字符
-                {wechatLength.cardChars > 0 ? `（卡片 ${wechatLength.cardChars}）` : ''}
-                {wechatLength.ok ? '' : `(需删减 ${wechatLength.overChars})`}
+        }
+        title={editing ? '编辑文章' : '新建文章'}
+        description={editing ? '修改后点击保存；公众号推送使用当前编辑器里的最新内容。' : '写好后可直接保存为草稿，或发布到站点。'}
+        icon="fileText"
+        actions={
+          <>
+            {dirty && (
+              <span className="hidden items-center gap-1.5 text-xs text-warning sm:inline-flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+                未保存
               </span>
-            </span>
-          )}
-          {editing && wechatReady && (
-            <>
-              <Select
-                aria-label="公众号推送类型"
-                value={wechatType}
-                onChange={(e) => setWechatType(e.target.value as WechatArticleType)}
-                wrapperClassName="w-36"
-                className="h-10 py-0 text-xs"
-                title="图文消息按文章排版推送；图片消息（贴图）只发图片与纯文字"
+            )}
+            {wechatReady && wechatLength && (
+              <span
+                className={`hidden items-center gap-1.5 text-xs sm:inline-flex ${
+                  wechatLength.ok ? 'text-faint' : 'text-danger'
+                }`}
+                title={`公众号 content ${wechatLength.chars} 字符(上限 ${wechatLength.limitChars},原文 Markdown ${wechatLength.markdownChars} 字符);正文(含封面) ${wechatLength.bodyChars} 字符,小程序卡片 ${wechatLength.cardChars} 字符;可见文字 ${wechatLength.visibleChars} 字符,标签与样式占 ${wechatLength.chars - wechatLength.visibleChars} 字符`}
               >
-                <option value="news">图文消息</option>
-                <option value="newspic">图片消息（贴图）</option>
-              </Select>
-              <Button
-                type="button"
-                variant="secondary"
-                loading={wechatPushing}
-                disabled={saving}
-                onClick={() => void pushToWechat()}
-              >
-                <Icon name="globe" size={16} />
-                推送到公众号草稿
-              </Button>
-            </>
-          )}
-          <Button type="submit" loading={saving}>
-            <Icon name="save" size={16} />
-            保存
-          </Button>
-        </div>
-      </header>
+                <Icon name={wechatLength.ok ? 'globe' : 'alert'} size={13} />
+                <span>
+                  公众号 {wechatLength.chars} / {wechatLength.limitChars} 字符
+                  {wechatLength.cardChars > 0 ? `（卡片 ${wechatLength.cardChars}）` : ''}
+                  {wechatLength.ok ? '' : `(需删减 ${wechatLength.overChars})`}
+                </span>
+              </span>
+            )}
+            {editing && wechatReady && (
+              <>
+                <Select
+                  aria-label="公众号推送类型"
+                  value={wechatType}
+                  onChange={(e) => setWechatType(e.target.value as WechatArticleType)}
+                  wrapperClassName="w-36"
+                  className="h-10 py-0 text-xs"
+                  title="图文消息按文章排版推送；图片消息（贴图）只发图片与纯文字"
+                >
+                  <option value="news">图文消息</option>
+                  <option value="newspic">图片消息（贴图）</option>
+                </Select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={wechatPushing}
+                  disabled={saving}
+                  onClick={() => void pushToWechat()}
+                >
+                  <Icon name="globe" size={16} />
+                  推送到公众号草稿
+                </Button>
+              </>
+            )}
+            <Button type="submit" loading={saving}>
+              <Icon name="save" size={16} />
+              保存
+            </Button>
+          </>
+        }
+      />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
         <div className="space-y-4">

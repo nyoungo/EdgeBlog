@@ -5,7 +5,7 @@ import { cn } from '../../lib/utils';
 /**
  * 后台通用分区卡片：与「站点设置」里的卡片完全同一套视觉。
  *
- * 圆角 3xl + 浅底标题栏 + 分隔线。标题栏用浅色底和正文拉开层次，
+ * 白面 + 柔和投影 + 细边，标题行用图标与分隔线和正文拉开层次，
  * 一眼能看出每一块内容的边界；`actions` 放右侧的「全部 / 新建」之类入口。
  */
 export function Section({
@@ -33,23 +33,23 @@ export function Section({
   return (
     <Tag
       className={cn(
-        'flex min-w-0 flex-col overflow-hidden rounded-3xl bg-surface shadow-lift',
+        'flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-card',
         className,
       )}
     >
       <header
         className={cn(
-          'flex items-start gap-3 bg-surface-2/50 px-4 py-3.5 sm:px-5 sm:py-4',
+          'flex items-start gap-3 border-b border-border/70 px-4 py-3.5 sm:px-5',
           headerClassName,
         )}
       >
         {icon && (
-          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
-            <Icon name={icon} size={16} />
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-2 text-muted">
+            <Icon name={icon} size={15} />
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-fg">{title}</h3>
+          <h3 className="text-sm font-semibold tracking-tight text-fg">{title}</h3>
           {description && <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p>}
         </div>
         {actions && <div className="shrink-0">{actions}</div>}

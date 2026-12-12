@@ -13,6 +13,8 @@ import { TableOfContents } from '../components/blog/TableOfContents';
 import { ShareButtons } from '../components/blog/ShareButtons';
 import { CommentSection } from '../components/blog/CommentSection';
 import { Prose, useContentToc } from '../components/blog/Prose';
+import { LabelPill, pillClass } from '../components/layout/PageIntro';
+import { cn } from '../lib/utils';
 
 /** Thin bar at the very top showing how far through the article you are. */
 function ReadingProgress() {
@@ -143,19 +145,19 @@ export function PostDetailPage() {
       </nav>
 
       {/* 文章头部：标题 + 导语 + 元信息。封面不再置顶，留给社交卡片（og:image）使用。 */}
-      <header className="border-b border-border/70 pb-7 sm:pb-9">
+      <header className="pb-7 sm:pb-9">
         {detail.column ? (
           <Link
             to={`/columns/${detail.column.slug}`}
-            className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
+            className={cn(pillClass, 'no-underline transition-colors hover:border-brand/40 hover:text-brand')}
           >
             <Icon name="columns" size={12} />
             专栏 · {detail.column.name}
           </Link>
         ) : (
-          <span className="eb-kicker">文章</span>
+          <LabelPill>文章</LabelPill>
         )}
-        <h1 className="mt-3 break-words font-heading text-[1.75rem] leading-[3.5rem] tracking-tight text-fg sm:text-[2.25rem] lg:text-[2.75rem]">
+        <h1 className="eb-display mt-4 break-words text-[1.875rem] text-fg sm:text-[2.375rem] lg:text-[2.75rem]">
           {detail.title}
         </h1>
 
@@ -190,7 +192,7 @@ export function PostDetailPage() {
 
       {showToc && (
         // 长文在窄屏/中屏上没有侧栏，用折叠面板保留导航。
-        <details className="mt-6 rounded-2xl border border-border/70 bg-surface p-3.5 shadow-card sm:mt-8 sm:p-4 lg:hidden">
+        <details className="mt-6 rounded-xl border border-border/70 bg-surface p-3.5 sm:mt-8 sm:p-4 lg:hidden">
           <summary className="cursor-pointer list-none text-sm font-semibold text-fg">
             <span className="inline-flex items-center gap-1.5">
               <Icon name="list" size={15} />
@@ -212,7 +214,7 @@ export function PostDetailPage() {
               <Link
                 key={tag.id}
                 to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
-                className="inline-flex items-center gap-1 rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted no-underline shadow-card transition-colors hover:text-brand hover:shadow-lift"
+                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface px-3 py-1 text-xs font-medium text-muted no-underline transition-colors hover:border-brand/40 hover:text-brand"
               >
                 <Icon name="tag" size={12} />
                 {tag.name}
@@ -232,9 +234,9 @@ export function PostDetailPage() {
             {detail.prev && (
               <Link
                 to={`/posts/${detail.prev.slug}`}
-                className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
+                className="group flex flex-col gap-2 rounded-xl border border-border/70 bg-surface p-4 no-underline shadow-card transition-shadow hover:shadow-lift"
               >
-                <span className="eb-kicker inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
                   <Icon name="arrowLeft" size={12} />
                   上一篇
                 </span>
@@ -246,9 +248,9 @@ export function PostDetailPage() {
             {detail.next && (
               <Link
                 to={`/posts/${detail.next.slug}`}
-                className="group flex flex-col gap-2 rounded-2xl border border-border/70 bg-surface p-4 text-right no-underline shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift"
+                className="group flex flex-col gap-2 rounded-xl border border-border/70 bg-surface p-4 text-right no-underline shadow-card transition-shadow hover:shadow-lift"
               >
-                <span className="eb-kicker inline-flex items-center gap-1.5 self-end">
+                <span className="inline-flex items-center gap-1.5 self-end text-xs font-medium text-muted">
                   下一篇
                   <Icon name="arrowRight" size={12} />
                 </span>
@@ -264,9 +266,9 @@ export function PostDetailPage() {
       </div>
 
       {features.relatedPosts && detail.related.length > 0 && (
-        <section className="mt-14 border-t border-border/70 pt-10 sm:mt-20 sm:pt-12">
-          <h2 className="mb-5 flex items-baseline gap-3 font-heading text-xl tracking-tight text-fg sm:text-2xl">
-            <span className="eb-kicker">继续阅读</span>
+        <section className="mt-14 border-t border-border/60 pt-10 sm:mt-20 sm:pt-12">
+          <h2 className="mb-5 flex items-center gap-2.5 font-heading text-xl tracking-tight text-fg sm:text-2xl">
+            <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />
             相关文章
           </h2>
           <PostCollection posts={detail.related} />
@@ -281,7 +283,7 @@ export function PostDetailPage() {
       {showToc ? (
         <div className="mx-auto grid w-full max-w-6xl gap-10 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
           <aside className="hidden lg:block">
-            <div className="rail-sticky rounded-2xl border border-border/70 bg-surface/70 p-4 shadow-card">
+            <div className="rail-sticky rounded-xl border border-border/70 bg-surface/70 p-4">
               <TableOfContents entries={toc} />
             </div>
           </aside>

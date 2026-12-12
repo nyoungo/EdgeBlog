@@ -183,11 +183,11 @@ export function CommentSection({ postSlug }: { postSlug: string }) {
       </h2>
 
       {guestsBlocked ? (
-        <p className="mt-6 rounded-2xl bg-surface p-4 text-sm text-muted shadow-card">
+        <p className="mt-6 rounded-xl border border-border/70 bg-surface p-4 text-sm text-muted">
           评论仅对已登录用户开放。
         </p>
       ) : (
-        <form onSubmit={submit} className="mt-6 rounded-2xl bg-surface p-4 shadow-card sm:p-5">
+        <form onSubmit={submit} className="mt-6 rounded-xl border border-border/70 bg-surface p-4 sm:p-5">
           {replyTo && (
             <div className="mb-3 flex items-center justify-between rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
               <span>正在回复 @{replyTo.author}</span>

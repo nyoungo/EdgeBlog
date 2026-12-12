@@ -10,8 +10,8 @@ import { cn } from '../../lib/utils';
 
 /** Shared control styling so one-off inputs (e.g. with an inline clear button) match `Input`. */
 export const controlClass =
-  'w-full rounded-lg border border-border bg-surface-2/60 px-3.5 py-2.5 text-sm text-fg placeholder:text-faint ' +
-  'transition-colors focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/30 ' +
+  'w-full min-h-11 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-sm text-fg placeholder:text-faint ' +
+  'transition-[border-color,box-shadow,background-color] focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 ' +
   'disabled:cursor-not-allowed disabled:opacity-60';
 
 const CONTROL = controlClass;
@@ -30,7 +30,7 @@ export function Field({ label, hint, error, htmlFor, required, className, childr
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
       {label && (
-        <label htmlFor={htmlFor} className="text-sm font-medium text-fg">
+        <label htmlFor={htmlFor} className="text-[13px] font-medium text-fg">
           {label}
           {required && <span className="ml-0.5 text-danger">*</span>}
         </label>

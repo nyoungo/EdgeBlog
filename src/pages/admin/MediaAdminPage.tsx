@@ -8,6 +8,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Pagination } from '../../components/ui/Pagination';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SkeletonGrid } from '../../components/admin/MediaPicker';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { api, qs, uploadMedia } from '../../lib/api';
 import { COMPRESS_OPTIONS, FORMAT_OPTIONS, compressImage, getCompressLevel, getImageFormat, setCompressLevel, setImageFormat, type CompressLevel, type ImageFormat } from '../../lib/image-compress';
 import { useAsync, useDebounced, useDocumentTitle } from '../../hooks';
@@ -179,64 +180,70 @@ export function MediaAdminPage() {
 
   return (
     <div className="w-full">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg">媒体库</h1>
-          <p className="mt-1 text-sm text-muted">
+      <PageHeader
+        title="媒体库"
+        icon="image"
+        description={
+          <>
             {meta.total != null ? `共 ${meta.total} 个文件` : '管理上传的图片与视频'} · 图片 ≤ 8MB / 视频 ≤ 25MB
             {unusedCount > 0 ? ` · ${unusedCount} 个未使用` : ''}
-          </p>
-        </div>
-        {/* 手机上分两行：上面两个选择器并排，下面两个按钮并排，避免按钮文案被挤断。 */}
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-            <Select
-              aria-label="图片格式"
-              title="图片上传格式"
-              value={format}
-              onChange={(e) => onFormatChange(e.target.value as ImageFormat)}
-              wrapperClassName="w-full sm:w-32"
-            >
-              {FORMAT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="压缩质量"
-              value={compress}
-              onChange={(e) => onCompressChange(e.target.value as CompressLevel)}
-              wrapperClassName="w-full sm:w-36"
-            >
-              {COMPRESS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex flex-wrap gap-2 sm:items-center">
-            <Button
-              className="flex-1 basis-40 sm:flex-none sm:basis-auto"
-              loading={uploading}
-              onClick={() => fileRef.current?.click()}
-            >
-              <Icon name="upload" size={16} />
-              上传图片 / 视频
-            </Button>
-            <Button
-              className="flex-1 basis-40 sm:flex-none sm:basis-auto"
-              variant="secondary"
-              disabled={unusedCount === 0 || uploading || cleaning}
-              onClick={() => setCleanupOpen(true)}
-              title={unusedCount === 0 ? '没有未使用的文件' : `清理 ${unusedCount} 个未使用文件`}
-            >
-              <Icon name="trash" size={16} />
-              清理未使用{unusedCount > 0 ? ` (${unusedCount})` : ''}
-            </Button>
-          </div>
-        </div>
+          </>
+        }
+        actions={
+          <>
+            {/* 手机上分两行：上面两个选择器并排，下面两个按钮并排，避免按钮文案被挤断。 */}
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                <Select
+                  aria-label="图片格式"
+                  title="图片上传格式"
+                  value={format}
+                  onChange={(e) => onFormatChange(e.target.value as ImageFormat)}
+                  wrapperClassName="w-full sm:w-32"
+                >
+                  {FORMAT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  aria-label="压缩质量"
+                  value={compress}
+                  onChange={(e) => onCompressChange(e.target.value as CompressLevel)}
+                  wrapperClassName="w-full sm:w-36"
+                >
+                  {COMPRESS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex flex-wrap gap-2 sm:items-center">
+                <Button
+                  className="flex-1 basis-40 sm:flex-none sm:basis-auto"
+                  loading={uploading}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <Icon name="upload" size={16} />
+                  上传图片 / 视频
+                </Button>
+                <Button
+                  className="flex-1 basis-40 sm:flex-none sm:basis-auto"
+                  variant="secondary"
+                  disabled={unusedCount === 0 || uploading || cleaning}
+                  onClick={() => setCleanupOpen(true)}
+                  title={unusedCount === 0 ? '没有未使用的文件' : `清理 ${unusedCount} 个未使用文件`}
+                >
+                  <Icon name="trash" size={16} />
+                  清理未使用{unusedCount > 0 ? ` (${unusedCount})` : ''}
+                </Button>
+              </div>
+            </div>
+          </>
+        }
+      />
         <input
           ref={fileRef}
           type="file"
@@ -247,7 +254,6 @@ export function MediaAdminPage() {
             if (e.target.files?.length) void onUpload(e.target.files);
           }}
         />
-      </header>
 
       {meta.usageError && (
         <p className="mb-4 rounded-xl bg-warning/10 px-3 py-2 text-xs text-warning">
@@ -300,7 +306,7 @@ export function MediaAdminPage() {
       ) : (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
           {items.map((item) => (
-            <div key={item.id} className="group overflow-hidden rounded-3xl bg-surface shadow-lift">
+            <div key={item.id} className="group overflow-hidden rounded-2xl border border-border/70 bg-surface">
               <div className="relative aspect-square">
                 {isVideo(item) ? (
                   <>

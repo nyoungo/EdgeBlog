@@ -29,9 +29,9 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-col items-center justify-center rounded-3xl bg-surface px-6 py-16 text-center shadow-card', className)}>
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-faint">
-        <Icon name={icon} size={22} />
+    <div className={cn('flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface/60 px-6 py-14 text-center', className)}>
+      <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-surface-2 text-faint">
+        <Icon name={icon} size={20} />
       </div>
       <h3 className="text-base font-semibold text-fg">{title}</h3>
       {description && <p className="mt-1.5 max-w-sm text-sm text-muted">{description}</p>}
@@ -61,13 +61,13 @@ export function ErrorState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center rounded-3xl bg-warning/[0.08] px-6 py-16 text-center shadow-card',
+        'flex flex-col items-center justify-center rounded-xl border border-warning/25 bg-warning/[0.06] px-6 py-14 text-center',
         className,
       )}
       role="alert"
     >
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-warning/10 text-warning">
-        <Icon name="alert" size={22} />
+      <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-warning/10 text-warning">
+        <Icon name="alert" size={20} />
       </div>
       <h3 className="text-base font-semibold text-fg">{title}</h3>
       {description && <p className="mt-1.5 max-w-sm text-sm text-muted">{description}</p>}
@@ -97,8 +97,8 @@ export function Card({
     <Tag
       className={cn(
         variant === 'section'
-          ? 'rounded-3xl bg-surface shadow-lift'
-          : 'rounded-2xl bg-surface shadow-card',
+          ? 'rounded-2xl border border-border/70 bg-surface shadow-card'
+          : 'rounded-xl border border-border/70 bg-surface',
         className,
       )}
     >

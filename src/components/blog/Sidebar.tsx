@@ -42,9 +42,9 @@ function RailSection({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl bg-surface p-4 shadow-card sm:p-5">
+    <section className="rounded-2xl border border-border/70 bg-surface p-4 shadow-card sm:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="eb-kicker">{label}</h2>
+        <h2 className="text-sm font-semibold text-fg">{label}</h2>
         {action}
       </div>
       {children}
@@ -117,7 +117,7 @@ export function Sidebar() {
             <Link
               to="/posts"
               viewTransition={vt}
-              className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
+              className="inline-flex items-center gap-1 text-xs font-medium text-muted no-underline transition-colors hover:text-brand"
             >
               全部
               <Icon name="arrowRight" size={12} />
@@ -125,14 +125,13 @@ export function Sidebar() {
           }
         >
           <ol>
-            {(recent.data ?? []).map((post, i) => (
+            {(recent.data ?? []).map((post) => (
               <li key={post.id}>
                 <Link
                   to={`/posts/${post.slug}`}
                   viewTransition={vt}
-                  className="eb-index-row group -mx-2 flex items-start gap-3 rounded-xl px-2 py-2.5 no-underline transition-colors hover:bg-surface-2"
+                  className="group -mx-2 flex items-start gap-3 rounded-xl px-2 py-2.5 no-underline transition-colors hover:bg-surface-2"
                 >
-                  <span className="eb-index-num pt-0.5">{String(i + 1).padStart(2, '0')}</span>
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 block text-sm font-medium leading-snug text-fg transition-colors group-hover:text-brand">
                       {post.title}
@@ -159,7 +158,7 @@ export function Sidebar() {
             <Link
               to="/columns"
               viewTransition={vt}
-              className="eb-kicker inline-flex items-center gap-1 no-underline hover:text-brand"
+              className="inline-flex items-center gap-1 text-xs font-medium text-muted no-underline transition-colors hover:text-brand"
             >
               全部
               <Icon name="arrowRight" size={12} />
@@ -206,7 +205,7 @@ export function Sidebar() {
                 className="group inline-flex items-baseline gap-1.5 text-sm text-muted no-underline transition-colors hover:text-brand"
               >
                 {tag.name}
-                <span className="eb-index-num">{tag.post_count}</span>
+                <span className="text-[11px] tabular-nums text-faint">{tag.post_count}</span>
               </Link>
             ))}
           </div>

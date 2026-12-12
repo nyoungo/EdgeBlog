@@ -3,6 +3,7 @@ import type { ColumnSummary } from '@shared/types';
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
 import { Icon } from '../components/ui/icons';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
+import { PageIntro } from '../components/layout/PageIntro';
 import { api } from '../lib/api';
 import { formatDateShort } from '../lib/format';
 import { useAsync, useDocumentTitle } from '../hooks';
@@ -26,13 +27,11 @@ export function ColumnsPage() {
 
   return (
     <PageWithSidebar>
-      <header className="mb-8 sm:mb-10">
-        <span className="eb-kicker">专题</span>
-        <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">专栏</h1>
-        <p className="mt-2 text-xs text-faint">
-          {data ? `${columns.length} 个专栏` : '按主题长期更新的系列'}
-        </p>
-      </header>
+      <PageIntro
+        label="专题"
+        title="专栏"
+        meta={data ? `${columns.length} 个专栏` : '按主题长期更新的系列'}
+      />
 
       {error ? (
         <ErrorState description={error} onRetry={reload} />
@@ -53,7 +52,7 @@ export function ColumnsPage() {
           {columns.map((column) => (
             <article
               key={column.id}
-              className="group flex flex-col overflow-hidden rounded-2xl bg-surface shadow-card transition-shadow hover:shadow-lift"
+              className="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-surface transition-colors hover:border-brand/40"
             >
               <Link
                 to={`/columns/${column.slug}`}

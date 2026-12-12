@@ -1,10 +1,11 @@
 /**
- * Design tokens v2 —「索引 / Index」。
+ * Design tokens v4 —「云白 / Soft Tech」。
  *
  * Layers:
- *   1. base            -> fonts, rhythm, status colours, fallback palette
- *   2. theme presets   -> full neutral palette + accent, light/dark per preset
- *   3. mode            -> color-scheme + status + glass defaults shared by presets
+ *   0. typeface    -> 自托管的 Latin 展示字体（中文回落到系统字族）
+ *   1. base        -> fonts, rhythm, status colours, fallback palette
+ *   2. theme presets -> full neutral palette + accent, light/dark per preset
+ *   3. mode        -> color-scheme + status + glass defaults shared by presets
  *
  * Values are space-separated RGB channels so Tailwind can express alpha with
  * `rgb(var(--c-bg) / <alpha-value>)`.
@@ -12,7 +13,27 @@
  * Brand shades (`--c-brand-fg`, `--c-brand-hover`, `--c-brand-active`) and the
  * neutral ramp (surface / border / muted) are recomputed at runtime by
  * `applyTheme` (see src/lib/theme.ts) when the owner sets a custom background.
+ *
+ * 设计口径：
+ *   - 冷白底 + 纯白卡面，分区靠留白与极淡的描边，不靠纸纹/衬线
+ *   - 单一强调色「电光蓝」，不在页面中途换色，也不使用渐变文字
+ *   - 形状锁：控件 10–12px / 卡片 14–18px / 弹层 20px / 标签胶囊
+ *   - 阴影只用来表达层次：低透明度、大扩散、冷色调，不用硬边投影
  */
+
+/* ---- typeface ------------------------------------------------------------ */
+/* Latin 展示字体：数字、英文标题用，只含 latin 子集，约 22KB。中文自动回落到
+   --font-heading（系统中文族），不额外请求中文字体。 */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/space-grotesk-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   color-scheme: light;
@@ -24,15 +45,15 @@
   --line-height: 1.7;
   --gutter: 1.5rem;
 
-  /* elevation:靠投影分区,而不是靠边线 */
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 10px 30px -14px rgb(15 23 42 / 0.16);
-  --shadow-lift: 0 2px 6px rgb(15 23 42 / 0.06), 0 22px 48px -18px rgb(15 23 42 / 0.24);
-  --shadow-pop: 0 24px 64px -24px rgb(15 23 42 / 0.3), 0 6px 20px -8px rgb(15 23 42 / 0.1);
+  /* elevation: 低透明度、大扩散的冷色阴影，像一层很薄的雾 */
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-lift: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 30px -12px rgb(15 23 42 / 0.12);
+  --shadow-pop: 0 2px 6px rgb(15 23 42 / 0.05), 0 28px 60px -24px rgb(15 23 42 / 0.18);
 
   /* status (light) */
-  --c-danger: 180 45 38;
-  --c-success: 22 122 74;
-  --c-warning: 154 90 8;
+  --c-danger: 220 38 38;
+  --c-success: 22 163 74;
+  --c-warning: 217 119 6;
 
   /* 系统字体栈：不依赖网络加载。 */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
@@ -43,34 +64,36 @@
     monospace;
   --font-heading: var(--font-sans);
   --font-body: var(--font-sans);
+  /* 展示字族：Latin 用 Space Grotesk，中文交给标题字族，尊重用户的字体设置。 */
+  --font-display: 'Space Grotesk', var(--font-heading);
 
   /* 压在图片/视频上的文字阴影：只在真正需要时使用。 */
   --eb-hero-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 28px rgba(0, 0, 0, 0.35);
   --eb-hero-icon-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 
-  /* 玻璃材质：默认纸白顶栏。透明度的最终值由 applyTheme 写入。 */
+  /* 玻璃材质：默认冷白顶栏。透明度的最终值由 applyTheme 写入。 */
   --glass-tint: 255 255 255;
-  --glass-bar-alpha: 0.34;
-  --glass-panel-alpha: 0.56;
-  --glass-chip-alpha: 0.15;
-  --glass-border-alpha: 0.1;
-  --glass-highlight-alpha: 0.18;
-  --glass-blur: 28px;
-  --glass-brightness: 1.02;
+  --glass-bar-alpha: 0.66;
+  --glass-panel-alpha: 0.82;
+  --glass-chip-alpha: 0.5;
+  --glass-border-alpha: 0.06;
+  --glass-highlight-alpha: 0.5;
+  --glass-blur: 24px;
+  --glass-brightness: 1.01;
 
   /* 首个 paint 之前的兜底调色板（等同 ink 亮色）。 */
-  --c-bg: 246 247 255;
+  --c-bg: 248 250 252;
   --c-surface: 255 255 255;
-  --c-surface-2: 238 240 253;
-  --c-border: 224 227 250;
-  --c-fg: 18 20 45;
-  --c-muted: 74 78 112;
-  --c-faint: 134 138 176;
-  --c-brand: 79 70 229;
+  --c-surface-2: 241 245 249;
+  --c-border: 226 232 240;
+  --c-fg: 15 23 42;
+  --c-muted: 71 85 105;
+  --c-faint: 100 116 139;
+  --c-brand: 32 89 232;
   --c-brand-fg: 255 255 255;
-  --c-brand-hover: 67 56 202;
-  --c-brand-active: 55 48 163;
-  --c-focus: 79 70 229;
+  --c-brand-hover: 26 75 203;
+  --c-brand-active: 21 62 172;
+  --c-focus: 32 89 232;
 }
 
 /* 手机端留白收窄：同样的内容能多放 2–3 个汉字/行，长标题少折一行。 */
@@ -84,74 +107,79 @@
 /* 每个预设一套完整中性色；后台的色板缩略图直接复用这些变量。 */
 
 [data-theme='ink'] {
-  --c-bg: 246 247 255;
+  --c-bg: 248 250 252;
   --c-surface: 255 255 255;
-  --c-surface-2: 238 240 253;
-  --c-border: 224 227 250;
-  --c-fg: 18 20 45;
-  --c-muted: 74 78 112;
-  --c-faint: 134 138 176;
-  --c-brand: 79 70 229;
+  --c-surface-2: 241 245 249;
+  --c-border: 226 232 240;
+  --c-fg: 15 23 42;
+  --c-muted: 71 85 105;
+  --c-faint: 100 116 139;
+  --c-brand: 32 89 232;
   --c-brand-fg: 255 255 255;
 }
 
 [data-theme='midnight'] {
-  --c-bg: 244 249 253;
+  /* 石墨：纯中性冷灰 + 石板灰主色，没有彩度倾向，适合长时间阅读。 */
+  --c-bg: 247 248 250;
   --c-surface: 255 255 255;
-  --c-surface-2: 232 243 252;
-  --c-border: 216 234 248;
-  --c-fg: 10 28 44;
-  --c-muted: 60 86 108;
-  --c-faint: 124 148 172;
-  --c-brand: 2 132 199;
+  --c-surface-2: 240 242 245;
+  --c-border: 225 228 233;
+  --c-fg: 24 29 37;
+  --c-muted: 82 89 101;
+  --c-faint: 108 116 129;
+  --c-brand: 71 85 105;
   --c-brand-fg: 255 255 255;
 }
 
 [data-theme='solar'] {
-  --c-bg: 253 249 243;
+  /* 琥珀：中性微暖的灰底 + 低饱和琥珀主色，暖而不燥。 */
+  --c-bg: 249 249 248;
   --c-surface: 255 255 255;
-  --c-surface-2: 251 241 229;
-  --c-border: 243 228 210;
-  --c-fg: 42 26 12;
-  --c-muted: 116 82 52;
-  --c-faint: 168 134 100;
-  --c-brand: 234 88 12;
+  --c-surface-2: 243 242 240;
+  --c-border: 229 227 222;
+  --c-fg: 30 28 24;
+  --c-muted: 92 87 78;
+  --c-faint: 120 114 102;
+  --c-brand: 161 98 7;
   --c-brand-fg: 255 255 255;
 }
 
 [data-theme='seasaltt'] {
-  --c-bg: 244 251 249;
+  /* 青瓷：极淡的青灰底 + 深青主色，比原来的薄荷绿更沉、更耐看。 */
+  --c-bg: 246 249 248;
   --c-surface: 255 255 255;
-  --c-surface-2: 229 246 241;
-  --c-border: 210 238 231;
-  --c-fg: 8 34 30;
-  --c-muted: 44 96 88;
-  --c-faint: 112 160 150;
-  --c-brand: 13 148 136;
+  --c-surface-2: 237 244 242;
+  --c-border: 219 231 227;
+  --c-fg: 20 32 29;
+  --c-muted: 74 96 90;
+  --c-faint: 102 122 116;
+  --c-brand: 15 118 110;
   --c-brand-fg: 255 255 255;
 }
 
 [data-theme='forest'] {
-  --c-bg: 245 251 245;
+  /* 苔绿：亚麻绿的灰底 + 苔藓绿主色，绿意只留在强调色里。 */
+  --c-bg: 247 249 246;
   --c-surface: 255 255 255;
-  --c-surface-2: 233 247 232;
-  --c-border: 214 238 213;
-  --c-fg: 14 36 16;
-  --c-muted: 56 100 58;
-  --c-faint: 122 164 124;
-  --c-brand: 22 163 74;
+  --c-surface-2: 239 244 236;
+  --c-border: 223 231 217;
+  --c-fg: 23 31 22;
+  --c-muted: 82 96 78;
+  --c-faint: 110 124 105;
+  --c-brand: 62 111 78;
   --c-brand-fg: 255 255 255;
 }
 
 [data-theme='cyber'] {
-  --c-bg: 253 247 254;
+  /* 雾紫：淡紫灰的中性底 + 灰调紫主色，去掉原来的霓虹感。 */
+  --c-bg: 248 248 250;
   --c-surface: 255 255 255;
-  --c-surface-2: 250 236 252;
-  --c-border: 244 220 246;
-  --c-fg: 40 12 44;
-  --c-muted: 110 62 118;
-  --c-faint: 170 124 178;
-  --c-brand: 192 38 211;
+  --c-surface-2: 242 241 246;
+  --c-border: 228 226 234;
+  --c-fg: 27 25 34;
+  --c-muted: 88 82 104;
+  --c-faint: 116 110 132;
+  --c-brand: 109 79 168;
   --c-brand-fg: 255 255 255;
 }
 
@@ -164,91 +192,91 @@
   --c-success: 74 222 128;
   --c-warning: 251 191 36;
 
-  --glass-tint: 18 20 24;
-  --glass-bar-alpha: 0.46;
-  --glass-panel-alpha: 0.68;
-  --glass-chip-alpha: 0.24;
-  --glass-border-alpha: 0.14;
-  --glass-highlight-alpha: 0.08;
+  --glass-tint: 15 19 27;
+  --glass-bar-alpha: 0.6;
+  --glass-panel-alpha: 0.86;
+  --glass-chip-alpha: 0.42;
+  --glass-border-alpha: 0.1;
+  --glass-highlight-alpha: 0.12;
   --glass-brightness: 0.98;
 
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 34px -18px rgb(0 0 0 / 0.6);
-  --shadow-lift: 0 2px 8px rgb(0 0 0 / 0.35), 0 22px 48px -20px rgb(0 0 0 / 0.7);
-  --shadow-pop: 0 24px 64px -24px rgb(0 0 0 / 0.75), 0 6px 20px -8px rgb(0 0 0 / 0.4);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.32), 0 14px 32px -16px rgb(0 0 0 / 0.6);
+  --shadow-pop: 0 2px 8px rgb(0 0 0 / 0.36), 0 28px 60px -24px rgb(0 0 0 / 0.7);
 }
 
 /* ---- presets · dark ------------------------------------------------------ */
 
 [data-theme='ink'][data-mode='dark'] {
-  --c-bg: 13 14 28;
-  --c-surface: 18 20 36;
-  --c-surface-2: 24 27 46;
-  --c-border: 38 42 66;
-  --c-fg: 232 233 248;
-  --c-muted: 158 162 194;
-  --c-faint: 112 116 152;
-  --c-brand: 129 140 248;
-  --c-brand-fg: 13 14 28;
+  --c-bg: 8 11 18;
+  --c-surface: 15 19 27;
+  --c-surface-2: 22 27 37;
+  --c-border: 36 43 56;
+  --c-fg: 236 241 248;
+  --c-muted: 150 163 182;
+  --c-faint: 120 134 154;
+  --c-brand: 92 158 255;
+  --c-brand-fg: 8 11 18;
 }
 
 [data-theme='midnight'][data-mode='dark'] {
-  --c-bg: 6 15 24;
-  --c-surface: 10 22 34;
-  --c-surface-2: 15 30 45;
-  --c-border: 28 48 68;
-  --c-fg: 224 240 252;
-  --c-muted: 144 172 194;
-  --c-faint: 98 126 150;
-  --c-brand: 56 189 248;
-  --c-brand-fg: 6 15 24;
+  --c-bg: 17 20 24;
+  --c-surface: 23 27 33;
+  --c-surface-2: 30 35 42;
+  --c-border: 44 51 60;
+  --c-fg: 232 236 241;
+  --c-muted: 154 163 176;
+  --c-faint: 120 129 142;
+  --c-brand: 203 213 225;
+  --c-brand-fg: 17 24 39;
 }
 
 [data-theme='solar'][data-mode='dark'] {
-  --c-bg: 24 14 8;
-  --c-surface: 32 20 11;
-  --c-surface-2: 42 27 15;
-  --c-border: 64 42 24;
-  --c-fg: 250 236 222;
-  --c-muted: 200 162 132;
-  --c-faint: 148 114 86;
-  --c-brand: 251 146 60;
-  --c-brand-fg: 24 14 8;
+  --c-bg: 20 19 17;
+  --c-surface: 26 25 22;
+  --c-surface-2: 34 32 28;
+  --c-border: 51 48 42;
+  --c-fg: 238 235 229;
+  --c-muted: 172 166 154;
+  --c-faint: 133 128 117;
+  --c-brand: 245 180 80;
+  --c-brand-fg: 20 19 17;
 }
 
 [data-theme='seasaltt'][data-mode='dark'] {
-  --c-bg: 5 18 17;
-  --c-surface: 9 28 26;
-  --c-surface-2: 14 37 34;
-  --c-border: 24 58 53;
-  --c-fg: 218 244 238;
-  --c-muted: 138 194 184;
-  --c-faint: 92 142 133;
-  --c-brand: 45 212 191;
-  --c-brand-fg: 5 18 17;
+  --c-bg: 13 20 19;
+  --c-surface: 18 27 26;
+  --c-surface-2: 24 35 33;
+  --c-border: 38 54 51;
+  --c-fg: 226 238 234;
+  --c-muted: 146 172 165;
+  --c-faint: 112 137 131;
+  --c-brand: 94 234 212;
+  --c-brand-fg: 13 20 19;
 }
 
 [data-theme='forest'][data-mode='dark'] {
-  --c-bg: 6 17 7;
-  --c-surface: 10 26 12;
-  --c-surface-2: 15 35 17;
-  --c-border: 28 56 30;
-  --c-fg: 224 246 224;
-  --c-muted: 150 198 150;
-  --c-faint: 104 150 105;
-  --c-brand: 74 222 128;
-  --c-brand-fg: 6 17 7;
+  --c-bg: 16 19 16;
+  --c-surface: 21 26 21;
+  --c-surface-2: 28 34 27;
+  --c-border: 43 53 41;
+  --c-fg: 231 238 229;
+  --c-muted: 156 172 150;
+  --c-faint: 122 138 117;
+  --c-brand: 138 208 155;
+  --c-brand-fg: 16 19 16;
 }
 
 [data-theme='cyber'][data-mode='dark'] {
-  --c-bg: 20 6 24;
-  --c-surface: 28 10 33;
-  --c-surface-2: 37 15 43;
-  --c-border: 60 30 66;
-  --c-fg: 250 232 252;
-  --c-muted: 204 160 212;
-  --c-faint: 152 112 160;
-  --c-brand: 232 121 249;
-  --c-brand-fg: 20 6 24;
+  --c-bg: 18 17 22;
+  --c-surface: 24 22 29;
+  --c-surface-2: 32 29 38;
+  --c-border: 48 44 57;
+  --c-fg: 235 232 242;
+  --c-muted: 162 156 180;
+  --c-faint: 128 122 145;
+  --c-brand: 185 166 235;
+  --c-brand-fg: 18 17 22;
 }
 
 /* Smooth cross-fade when switching themes via the View Transitions API. */

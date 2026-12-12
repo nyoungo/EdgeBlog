@@ -10,12 +10,12 @@ import { useAppearance } from './context';
 import { ColorField, Row, Section, Segmented } from './ui';
 
 const PRESETS: Array<{ value: ThemePreset; label: string; hint: string }> = [
-  { value: 'ink', label: '墨白', hint: '靛蓝主色，中性偏冷' },
-  { value: 'midnight', label: '深海', hint: '海蓝主色，冷灰底' },
-  { value: 'solar', label: '暖阳', hint: '橙红主色，暖米底' },
-  { value: 'seasaltt', label: '海盐', hint: '青绿主色，青灰底' },
-  { value: 'forest', label: '森绿', hint: '草绿主色，绿灰底' },
-  { value: 'cyber', label: '霓虹', hint: '品红主色，紫灰底' },
+  { value: 'ink', label: '云白', hint: '电光蓝主色，冷白底' },
+  { value: 'midnight', label: '石墨', hint: '石板灰主色，纯中性底' },
+  { value: 'solar', label: '琥珀', hint: '琥珀主色，微暖灰底' },
+  { value: 'seasaltt', label: '青瓷', hint: '深青主色，淡青灰底' },
+  { value: 'forest', label: '苔绿', hint: '苔绿主色，亚麻灰底' },
+  { value: 'cyber', label: '雾紫', hint: '灰紫主色，淡紫灰底' },
 ];
 
 const BG_LAYOUT_OPTIONS: Array<{ value: ThemeSettings['backgroundLayout']; label: string }> = [

@@ -4,8 +4,10 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
 import { EmptyState, Skeleton } from '../../components/ui/Feedback';
 import { Section } from '../../components/ui/Section';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { Icon } from '../../components/ui/icons';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { cn } from '../../lib/utils';
 import { api } from '../../lib/api';
 import { useAsync, useDocumentTitle } from '../../hooks';
 import { useSettings } from '../../providers/SettingsProvider';
@@ -96,130 +98,165 @@ export function TagsAdminPage() {
 
   return (
     <div className="w-full">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg">标签管理</h1>
-          <p className="mt-1 text-sm text-muted">{rows.length > 0 ? `共 ${rows.length} 个标签` : '管理文章标签'}</p>
-        </div>
+      <PageHeader
+        title="标签管理"
+        icon="tag"
+        description={rows.length > 0 ? `共 ${rows.length} 个标签` : '管理文章标签'}
+      />
+
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <form onSubmit={create} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="新标签名称"
+            aria-label="新标签名称"
+            wrapperClassName="w-full sm:w-52"
+            maxLength={50}
+            required
+          />
+          <Input
+            value={slug}
+            onChange={(e) => setSlug(e.target.value)}
+            placeholder="Slug（选填）"
+            aria-label="新标签 slug"
+            wrapperClassName="w-full sm:w-44"
+            maxLength={60}
+          />
+          <Button type="submit" loading={creating}>
+            <Icon name="plus" size={16} />
+            添加标签
+          </Button>
+        </form>
         <Input
           type="search"
           placeholder="搜索标签..."
           value={filter}
-          wrapperClassName="w-full sm:w-64"
+          wrapperClassName="w-full sm:ml-auto sm:w-60"
           onChange={(e) => setFilter(e.target.value)}
         />
-      </header>
-
-      {/*
-        Creation form sits in a fixed left rail and the list uses the rest of
-        the width, so wide screens are not half empty (the old `max-w-3xl`
-        left ~half the content area blank).
-      */}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
-        <Section title="新建标签" description="标签用于聚合相关文章。" icon="tag" className="lg:sticky lg:top-24">
-          <form onSubmit={create} className="flex flex-col gap-3">
-            <Input
-              label="标签名"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="例如:Cloudflare"
-              wrapperClassName="w-full"
-              maxLength={50}
-              required
-            />
-            <Input
-              label="Slug(选填)"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder="自动生成"
-              wrapperClassName="w-full"
-              maxLength={60}
-            />
-            <Button type="submit" block loading={creating}>
-              <Icon name="plus" size={16} />
-              添加标签
-            </Button>
-          </form>
-        </Section>
-
-        <div className="min-w-0">
-          {loading && !data ? (
-            <div className="space-y-2">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-14 w-full" />
-              ))}
-            </div>
-          ) : visible.length === 0 ? (
-            <EmptyState
-              icon="tag"
-              title={needle ? '没有匹配的标签' : '还没有标签'}
-              description={needle ? `没有找到与「${filter}」相关的标签。` : '在左侧创建第一个标签。'}
-            />
-          ) : (
-            <Section
-              title="全部标签"
-              description={`共 ${visible.length} 个标签`}
-              icon="tag"
-              bodyClassName="space-y-0 divide-y divide-border p-0"
-            >
-              {visible.map((tag) => (
-                <div key={tag.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                  {editingId === tag.id ? (
-                    <>
-                      <Input
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        wrapperClassName="flex-1 min-w-40"
-                        aria-label="标签名"
-                        maxLength={50}
-                      />
-                      <Input
-                        value={editSlug}
-                        onChange={(e) => setEditSlug(e.target.value)}
-                        wrapperClassName="w-36"
-                        aria-label="标签 slug"
-                        maxLength={60}
-                      />
-                      <div className="flex gap-1">
-                        <Button size="sm" loading={savingEdit} onClick={() => void saveEdit(tag.id)}>
-                          <Icon name="check" size={14} />
-                          保存
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
-                          取消
-                        </Button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-fg">{tag.name}</p>
-                        <p className="truncate text-xs text-faint">
-                          /{tag.slug} · {tag.post_count} 篇文章
-                        </p>
-                      </div>
-                      <div className="flex gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => beginEdit(tag)} title="编辑">
-                          <Icon name="pencil" size={15} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setPendingDelete(tag)}
-                          title="删除"
-                          className="text-danger hover:bg-danger/10 hover:text-danger"
-                        >
-                          <Icon name="trash" size={15} />
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ))}
-            </Section>
-          )}
-        </div>
       </div>
+
+      {loading && !data ? (
+        <div className="space-y-2">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-14 w-full" />
+          ))}
+        </div>
+      ) : visible.length === 0 ? (
+        <EmptyState
+          icon="tag"
+          title={needle ? '没有匹配的标签' : '还没有标签'}
+          description={needle ? `没有找到与「${filter}」相关的标签。` : '在上方输入名称创建第一个标签。'}
+        />
+      ) : (
+        <Section
+          title="标签列表"
+          description={`共 ${visible.length} 个标签；标签用于聚合相关文章。`}
+          icon="tag"
+          bodyClassName="p-0"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[340px] text-sm sm:min-w-[560px]">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-faint">
+                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">标签</th>
+                  {/* 手机屏宽放不下四列：Slug 与文章数并入标签单元格。 */}
+                  <th className="hidden px-3 py-2.5 font-medium sm:table-cell sm:px-4 sm:py-3">Slug</th>
+                  <th className="hidden px-3 py-2.5 font-medium sm:table-cell sm:px-4 sm:py-3">文章</th>
+                  <th className="px-3 py-2.5 text-right font-medium sm:px-4 sm:py-3">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {visible.map((tag) => (
+                  <tr
+                    key={tag.id}
+                    className={cn(
+                      'transition-colors hover:bg-surface-2/50',
+                      editingId === tag.id && 'bg-brand/5',
+                    )}
+                  >
+                    {editingId === tag.id ? (
+                      <td colSpan={4} className="px-3 py-4 sm:px-4">
+                        <form
+                          className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void saveEdit(tag.id);
+                          }}
+                        >
+                          <Input
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            wrapperClassName="w-full sm:w-56"
+                            aria-label="标签名"
+                            maxLength={50}
+                            autoFocus
+                            required
+                          />
+                          <Input
+                            value={editSlug}
+                            onChange={(e) => setEditSlug(e.target.value)}
+                            wrapperClassName="w-full sm:w-44"
+                            aria-label="标签 slug"
+                            maxLength={60}
+                          />
+                          <div className="flex gap-2 sm:ml-auto">
+                            <Button type="submit" size="sm" loading={savingEdit}>
+                              <Icon name="check" size={14} />
+                              保存
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                              取消
+                            </Button>
+                          </div>
+                        </form>
+                      </td>
+                    ) : (
+                      <>
+                        <td className="px-3 py-2.5 sm:min-w-[12rem] sm:px-4 sm:py-3">
+                          <p className="truncate font-medium text-fg">{tag.name}</p>
+                          <p className="mt-0.5 truncate text-xs text-faint sm:hidden">
+                            /{tag.slug} · {tag.post_count} 篇
+                          </p>
+                        </td>
+                        <td className="hidden px-3 py-2.5 sm:table-cell sm:px-4 sm:py-3">
+                          <span className="text-muted">/{tag.slug}</span>
+                        </td>
+                        <td className="hidden whitespace-nowrap px-3 py-2.5 text-muted sm:table-cell sm:px-4 sm:py-3">
+                          {tag.post_count} 篇
+                        </td>
+                        <td className="px-3 py-2.5 sm:px-4 sm:py-3">
+                          <div className="flex justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => beginEdit(tag)}
+                              className="flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                              title="编辑"
+                              aria-label={`编辑标签「${tag.name}」`}
+                            >
+                              <Icon name="pencil" size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDelete(tag)}
+                              className="flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                              title="删除"
+                              aria-label={`删除标签「${tag.name}」`}
+                            >
+                              <Icon name="trash" size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

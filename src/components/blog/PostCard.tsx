@@ -44,11 +44,13 @@ const BLUR: Record<CardBlur, string> = {
   lg: 'bg-surface/70 backdrop-blur-xl backdrop-saturate-150',
 };
 
-/** Card surface: solid, or frosted-glass when a blur level is set. */
+/** Card surface: 白卡 + 柔和投影，浮层（blur）时改用半透明玻璃。 */
 export function surfaceClass(blur: CardBlur): string {
   return cn(
-    'shadow-card transition-shadow hover:shadow-lift',
-    blur === 'none' ? 'bg-surface' : cn(BLUR[blur], 'dark:bg-surface/[0.85]'),
+    'border border-border/70 transition-shadow',
+    blur === 'none'
+      ? 'bg-surface shadow-card hover:shadow-lift'
+      : cn(BLUR[blur], 'shadow-card hover:shadow-lift dark:bg-surface/[0.85]'),
   );
 }
 
@@ -169,7 +171,7 @@ export function PostCard({
       <Link
         to={href}
         viewTransition={vt}
-        className="group block rounded-2xl px-3 py-5 no-underline transition-colors hover:bg-surface-2 first:pt-0"
+        className="group block rounded-lg px-3 py-5 no-underline transition-colors hover:bg-surface-2 first:pt-0"
       >
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
@@ -204,7 +206,7 @@ export function PostCard({
         to={href}
         viewTransition={vt}
         className={cn(
-          'group flex items-center gap-3 rounded-2xl no-underline transition-colors hover:bg-surface-2',
+          'group flex items-center gap-3 rounded-lg no-underline transition-colors hover:bg-surface-2',
           surfaceClass(blur),
           s.pad,
         )}
@@ -230,7 +232,7 @@ export function PostCard({
       <Link
         to={href}
         viewTransition={vt}
-        className={cn('group relative flex h-full flex-col overflow-hidden rounded-2xl no-underline', surfaceClass(blur))}
+        className={cn('group relative flex h-full flex-col overflow-hidden rounded-xl no-underline', surfaceClass(blur))}
       >
         <Cover
           url={post.cover_url}
@@ -270,11 +272,11 @@ export function PostCard({
         to={href}
         viewTransition={vt}
         className={cn(
-          'group flex h-full flex-col overflow-hidden rounded-2xl no-underline transition-transform duration-200 hover:-translate-y-0.5',
+          'group flex h-full flex-col overflow-hidden rounded-xl no-underline transition-colors',
           surfaceClass(blur),
         )}
       >
-        <Cover url={post.cover_url} title={post.title} className={cn('w-full', s.cover)} />
+        <Cover url={post.cover_url} title={post.title} className={cn('w-full transition-transform duration-500 group-hover:scale-[1.02]', s.cover)} />
         <div className={cn('flex flex-1 flex-col gap-2', s.pad)}>
           <h3
             className={cn(
@@ -297,7 +299,7 @@ export function PostCard({
       to={href}
       viewTransition={vt}
       className={cn(
-        'group flex h-full flex-col overflow-hidden rounded-xl no-underline transition-transform duration-200 hover:-translate-y-0.5',
+        'group flex h-full flex-col overflow-hidden rounded-xl no-underline transition-colors',
         surfaceClass(blur),
       )}
     >

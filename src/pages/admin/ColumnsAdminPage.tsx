@@ -6,6 +6,7 @@ import { Input, Textarea } from '../../components/ui/Field';
 import { Switch } from '../../components/ui/Switch';
 import { Badge } from '../../components/ui/Badge';
 import { Card, EmptyState, Skeleton } from '../../components/ui/Feedback';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { Icon } from '../../components/ui/icons';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -140,18 +141,17 @@ export function ColumnsAdminPage() {
 
   return (
     <div className="w-full">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg">专栏管理</h1>
-          <p className="mt-1 text-sm text-muted">
-            {rows.length > 0 ? `共 ${rows.length} 个专栏` : '专栏与博客内容互不混合'}
-          </p>
-        </div>
-        <Button onClick={openCreate}>
-          <Icon name="plus" size={16} />
-          新建专栏
-        </Button>
-      </header>
+      <PageHeader
+        title="专栏管理"
+        icon="columns"
+        description={rows.length > 0 ? `共 ${rows.length} 个专栏` : '专栏与博客内容互不混合'}
+        actions={
+          <Button onClick={openCreate}>
+            <Icon name="plus" size={16} />
+            新建专栏
+          </Button>
+        }
+      />
 
       {loading && !data ? (
         <div className="space-y-2">

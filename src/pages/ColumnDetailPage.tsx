@@ -7,6 +7,7 @@ import { Icon } from '../components/ui/icons';
 import { Pagination } from '../components/ui/Pagination';
 import { PostCollection } from '../components/blog/PostListItem';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
+import { LabelPill } from '../components/layout/PageIntro';
 import { useAsync, useDocumentTitle } from '../hooks';
 import { useSettings } from '../providers/SettingsProvider';
 
@@ -40,7 +41,6 @@ export function ColumnDetailPage() {
 
   const items = posts.data?.data ?? [];
   const meta: ApiMeta = posts.data?.meta ?? {};
-  const offset = ((meta.page ?? page) - 1) * perPage;
 
   if (column.error) {
     return (
@@ -68,7 +68,7 @@ export function ColumnDetailPage() {
         <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 text-faint">
           <Icon name="columns" size={26} />
         </span>
-        <h1 className="text-2xl font-bold text-fg">专栏不存在</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight text-fg">专栏不存在</h1>
         <p className="mt-2 text-sm text-muted">这个专栏可能已被删除，或者没有公开。</p>
         <Link to="/columns" className="mt-6 text-sm font-medium text-brand hover:underline">
           查看全部专栏
@@ -98,8 +98,8 @@ export function ColumnDetailPage() {
           <Icon name="chevronRight" size={12} />
           <span className="truncate text-muted">{detail.name}</span>
         </nav>
-        <span className="eb-kicker">专栏</span>
-        <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">{detail.name}</h1>
+        <LabelPill>专栏</LabelPill>
+        <h1 className="mt-4 font-heading text-3xl tracking-tight text-fg sm:text-4xl">{detail.name}</h1>
         {detail.description && (
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">{detail.description}</p>
         )}
@@ -121,7 +121,7 @@ export function ColumnDetailPage() {
         <EmptyState icon="fileText" title="这个专栏还没有文章" description="稍后再来看看。" />
       ) : (
         <>
-          <PostCollection posts={items} offset={offset} />
+          <PostCollection posts={items} />
           <Pagination
             className="mt-10 sm:mt-12"
             page={meta.page ?? 1}

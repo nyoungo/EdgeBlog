@@ -3,6 +3,7 @@ import type { MediaItem, PublicSettings } from '@shared/types';
 import { DEFAULT_SETTINGS } from '@shared/settings-defaults';
 import { Button, buttonStyles } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/icons';
+import { ActionBar, PageHeader, TabBar } from '../../components/admin/PageChrome';
 import { MediaPicker } from '../../components/admin/MediaPicker';
 import { cn } from '../../lib/utils';
 import { normalizeHeroMedia } from '../../lib/hero-media';
@@ -12,7 +13,7 @@ import { useDocumentTitle } from '../../hooks';
 import { useSettings } from '../../providers/SettingsProvider';
 import { useToast } from '../../providers/ToastProvider';
 import { AppearanceContext } from './appearance/context';
-import { GROUPS, TAB_COMPONENTS, TAB_DEFS, TAB_MAP } from './appearance/registry';
+import { TAB_COMPONENTS, TAB_DEFS, TAB_MAP } from './appearance/registry';
 import type { FieldPath, MediaKind, Namespace, TabId } from './appearance/types';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -204,50 +205,12 @@ export function AppearancePage() {
 
   const currentTab = TAB_MAP[tab];
   const TabView = TAB_COMPONENTS[tab];
-
-  const tabButton = (id: TabId, full: boolean) => {
-    const def = TAB_MAP[id];
-    const active = tab === id;
-    const marked = dirtyTabs.has(id);
-    if (full) {
-      return (
-        <button
-          key={id}
-          type="button"
-          onClick={() => setTab(id)}
-          aria-current={active ? 'page' : undefined}
-          className={cn(
-            'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors',
-            active
-              ? 'bg-brand font-medium text-brand-fg shadow-sm'
-              : 'text-muted hover:bg-surface-2 hover:text-fg',
-          )}
-        >
-          <Icon name={def.icon} size={16} className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{def.label}</span>
-          {marked && <DirtyDot className={active ? 'bg-brand-fg' : undefined} />}
-        </button>
-      );
-    }
-    return (
-      <button
-        key={id}
-        type="button"
-        onClick={() => setTab(id)}
-        aria-current={active ? 'page' : undefined}
-        className={cn(
-          'flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors',
-          active
-            ? 'bg-brand text-brand-fg shadow-sm'
-            : 'bg-surface text-muted shadow-card hover:text-fg',
-        )}
-      >
-        <Icon name={def.icon} size={15} />
-        {def.label}
-        {marked && <DirtyDot className={active ? 'bg-brand-fg' : 'bg-warning'} />}
-      </button>
-    );
-  };
+  const tabItems = TAB_DEFS.map((def) => ({
+    value: def.id,
+    label: def.label,
+    icon: def.icon,
+    marked: dirtyTabs.has(def.id),
+  }));
 
   return (
     <AppearanceContext.Provider
@@ -267,94 +230,54 @@ export function AppearancePage() {
       }}
     >
       <div className="pb-2">
-        <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-brand/10 text-brand">
-              <Icon name="palette" size={22} />
-            </span>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-fg">站点设置</h1>
-              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted">
-                按站点、内容、外观与系统分区管理;改动实时预览,保存后前台永久生效。
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {dirty.size > 0 && (
-              <span className="hidden items-center gap-1.5 rounded-full bg-warning/10 px-2.5 py-1 text-xs text-warning sm:inline-flex">
-                <DirtyDot />
-                有未保存的修改
-              </span>
-            )}
-            <a
-              href="/"
-              target="_blank"
-              rel="noreferrer"
-              className={buttonStyles({ variant: 'ghost', size: 'sm', className: 'no-underline' })}
-            >
-              <Icon name="externalLink" size={15} />
-              查看前台
-            </a>
-          </div>
-        </header>
-
-        {/* 窄屏:横向滚动的页签 */}
-        <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
-          {TAB_DEFS.map((def) => tabButton(def.id, false))}
-        </div>
-
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          {/* 宽屏:左侧分组导航 */}
-          <aside className="hidden w-60 shrink-0 lg:sticky lg:top-20 lg:block">
-            <nav
-              aria-label="设置分组"
-              className="space-y-4 rounded-3xl bg-surface p-3 shadow-card"
-            >
-              {GROUPS.map((group) => (
-                <div key={group.label}>
-                  <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-faint">
-                    {group.label}
-                  </p>
-                  <div className="space-y-0.5">{group.tabs.map((id) => tabButton(id, true))}</div>
-                </div>
-              ))}
-            </nav>
-          </aside>
-
-          <div className="min-w-0 flex-1">
-            <div className="mb-4 flex items-start gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
-                <Icon name={currentTab.icon} size={18} />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-base font-semibold text-fg">{currentTab.label}</h2>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted">{currentTab.hint}</p>
-              </div>
-            </div>
-
-            <TabView />
-
-            {/* 长表单滚到底也能直接保存:悬浮圆角面板,始终贴在视口底部 */}
-            <div className="sticky bottom-4 z-20 mt-6">
-              <div className="flex flex-wrap items-center justify-end gap-2 rounded-2xl bg-surface p-3 shadow-pop ring-1 ring-fg/5">
-                <span
-                  className={cn(
-                    'mr-auto flex items-center gap-1.5 text-xs',
-                    dirty.size > 0 ? 'text-warning' : 'text-faint',
-                  )}
-                >
-                  {dirty.size > 0 && <DirtyDot />}
-                  {dirty.size > 0 ? '有未保存的修改' : '所有修改已保存'}
+        <PageHeader
+          title="站点设置"
+          description="按站点、内容、外观与系统分区管理；改动实时预览，保存后前台永久生效。"
+          icon="palette"
+          actions={
+            <>
+              {dirty.size > 0 && (
+                <span className="hidden items-center gap-1.5 rounded-full bg-warning/10 px-2.5 py-1 text-xs text-warning sm:inline-flex">
+                  <DirtyDot />
+                  有未保存的修改
                 </span>
-                <Button variant="ghost" onClick={() => void resetTab()} loading={resetting}>
-                  <Icon name="refresh" size={16} /> 恢复本页默认
-                </Button>
-                <Button onClick={() => void save()} loading={saving} disabled={dirty.size === 0}>
-                  <Icon name="save" size={16} /> 保存修改
-                </Button>
-              </div>
-            </div>
-          </div>
+              )}
+              <a
+                href="/"
+                target="_blank"
+                rel="noreferrer"
+                className={buttonStyles({ variant: 'ghost', size: 'sm', className: 'no-underline' })}
+              >
+                <Icon name="externalLink" size={15} />
+                查看前台
+              </a>
+            </>
+          }
+        />
+
+        <TabBar items={tabItems} value={tab} onChange={setTab} ariaLabel="设置分组" sticky />
+
+        <div className="mt-5 min-w-0">
+          <p className="mb-4 max-w-2xl text-xs leading-relaxed text-muted">{currentTab.hint}</p>
+
+          <TabView />
+
+          <ActionBar
+            dirty={dirty.size > 0}
+            status={
+              <>
+                {dirty.size > 0 && <DirtyDot />}
+                {dirty.size > 0 ? '有未保存的修改' : '所有修改已保存'}
+              </>
+            }
+          >
+            <Button variant="ghost" onClick={() => void resetTab()} loading={resetting}>
+              <Icon name="refresh" size={16} /> 恢复本页默认
+            </Button>
+            <Button onClick={() => void save()} loading={saving} disabled={dirty.size === 0}>
+              <Icon name="save" size={16} /> 保存修改
+            </Button>
+          </ActionBar>
         </div>
       </div>
 

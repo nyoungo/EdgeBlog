@@ -15,22 +15,20 @@ import { useSettings } from '../providers/SettingsProvider';
 
 type HeroStyle = CSSProperties & Record<`--${string}`, string>;
 
-/** 章节标题：左侧编号 + 衬线标题，右侧“全部”索引链接。 */
+/** 章节标题：品牌色圆点 + 标题，右侧“全部”胶囊链接。 */
 function SectionHeading({
-  index,
   title,
   href,
   linkLabel = '全部',
 }: {
-  index: string;
   title: string;
   href?: string;
   linkLabel?: string;
 }) {
   return (
-    <div className="mb-4 flex items-end justify-between gap-4 sm:mb-6">
-      <div className="flex items-baseline gap-3">
-        <span className="eb-index-num">{index}</span>
+    <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
+      <div className="flex items-center gap-2.5">
+        <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />
         <h2 className="font-heading text-xl leading-none tracking-tight text-fg sm:text-2xl">
           {title}
         </h2>
@@ -38,7 +36,7 @@ function SectionHeading({
       {href && (
         <Link
           to={href}
-          className="eb-kicker inline-flex items-center gap-1.5 no-underline transition-colors hover:text-brand"
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
         >
           {linkLabel}
           <Icon name="arrowRight" size={13} />
@@ -72,6 +70,7 @@ function HomeHero({
   full: boolean;
 }) {
   const media = resolveHeroMedia(hero);
+  const { settings } = useSettings();
   // 手机 / 平板不加载视频：直接显示封面图，省流量也避开自动播放限制。
   const compact = useMediaQuery('(max-width: 767px), (hover: none) and (pointer: coarse)');
   // 向下箭头只在页面还停在最顶部时出现，一旦开始滚动就淡出。
@@ -127,7 +126,7 @@ function HomeHero({
       data-hero=""
       className={cn(
         'relative isolate flex flex-col overflow-hidden',
-        full ? 'w-full' : 'w-full rounded-3xl shadow-card',
+        full ? 'w-full' : 'w-full rounded-2xl border border-border/50 shadow-card',
         !full && hero.width === 'narrow' && 'mx-auto max-w-3xl',
         mode === 'full' && 'eb-hero-full',
         mode === 'fixed' && 'eb-hero-fixed',
@@ -163,15 +162,23 @@ function HomeHero({
         )}
       >
         <div className={cn('max-w-3xl', centered && 'mx-auto text-center')}>
-          <div className={cn('mb-4 flex items-center gap-3 sm:mb-6', centered && 'justify-center')}>
-            <span className={cn('eb-kicker text-base', onMedia && 'text-white/80')}>
+          <div className={cn('mb-5 flex sm:mb-6', centered && 'justify-center')}>
+            <span
+              className={cn(
+                'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium',
+                onMedia
+                  ? 'border-white/25 bg-white/10 text-white/90 backdrop-blur-md'
+                  : 'border-border/80 bg-surface/80 text-muted backdrop-blur-md',
+              )}
+            >
+              <span className={cn('size-1.5 rounded-full bg-brand', onMedia && 'bg-white')} aria-hidden="true" />
               {tagline || '索引'}
             </span>
           </div>
 
           <h1
             className={cn(
-              'font-heading text-[clamp(2.125rem,7.2vw,4.75rem)] font-semibold leading-[1.05] tracking-tight text-balance',
+              'eb-display text-[clamp(2.5rem,7vw,4.5rem)] text-balance',
               !hero.textColor && (onMedia ? 'text-white' : 'text-fg'),
             )}
             style={titleStyle}
@@ -182,7 +189,7 @@ function HomeHero({
           {description && (
             <p
               className={cn(
-                'mt-4 max-w-[52ch] text-base leading-relaxed sm:mt-5 sm:text-lg',
+                'mt-5 max-w-[52ch] text-[15px] leading-relaxed sm:text-lg',
                 !hero.textMutedColor && (onMedia ? 'text-white/85' : 'text-muted'),
                 centered && 'mx-auto',
               )}
@@ -191,6 +198,26 @@ function HomeHero({
               {description}
             </p>
           )}
+
+          <div className={cn('mt-8 flex items-center gap-3 sm:mt-10', centered && 'justify-center')}>
+            <Link
+              to="/posts"
+              viewTransition={settings.features.viewTransitions}
+              className={cn(
+                'group inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium no-underline shadow-sm transition-colors',
+                onMedia
+                  ? 'bg-white text-slate-900 hover:bg-white/90'
+                  : 'bg-brand text-brand-fg hover:bg-brand-hover',
+              )}
+            >
+              浏览全部文章
+              <Icon
+                name="arrowRight"
+                size={14}
+                className="transition-transform duration-200 group-hover:translate-x-0.5"
+              />
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -223,9 +250,9 @@ function HomeHero({
 /** 行式列表的加载骨架：保持版式节奏，不用卡片。 */
 function RowSkeleton({ count = 5 }: { count?: number }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-0">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="flex gap-4 rounded-2xl bg-surface p-4 shadow-card">
+        <div key={i} className="flex gap-4 border-b border-border/60 py-6">
           <Skeleton className="mt-1 h-3 w-5 shrink-0" />
           <div className="w-full space-y-2.5">
             <Skeleton className="h-5 w-2/3" />
@@ -364,6 +391,7 @@ export function HomePage() {
                   id="latest"
                   className="mb-12 scroll-mt-[calc(var(--eb-header-h,64px)+2.5rem)] sm:mb-16"
                 >
+                  <SectionHeading title="最新" href="/posts" linkLabel="全部文章" />
                   {latest.error && posts.length === 0 ? (
                     <ErrorState description={latest.error} onRetry={latest.reload} />
                   ) : latest.loading && posts.length === 0 ? (
@@ -405,7 +433,7 @@ export function HomePage() {
               if (!featured.data || featured.data.length === 0) return null;
               return (
                 <section key="featured" className="mb-12 sm:mb-16">
-                  <SectionHeading index="02" title="精选" />
+                  <SectionHeading title="精选" />
                   <PostCollection posts={featured.data} />
                 </section>
               );
@@ -414,18 +442,18 @@ export function HomePage() {
               if (!tags.data || tags.data.length === 0) return null;
               return (
                 <section key="tags" className="mb-12 sm:mb-16">
-                  <SectionHeading index="03" title="标签" href="/tags" />
+                  <SectionHeading title="标签" href="/tags" />
                   <div className="flex flex-wrap gap-2.5">
                     {tags.data.map((tag) => (
                       <Link
                         key={tag.id}
                         to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
-                        className="group inline-flex items-baseline gap-2 rounded-full bg-surface px-4 py-2 text-sm no-underline shadow-card transition-shadow hover:shadow-lift"
+                        className="group inline-flex items-baseline gap-2 rounded-full border border-border/70 bg-surface px-4 py-2 text-sm no-underline transition-colors hover:border-brand/40 hover:bg-surface-2/60"
                       >
                         <span className="font-medium text-fg transition-colors group-hover:text-brand">
                           #{tag.name}
                         </span>
-                        <span className="eb-index-num">{tag.post_count}</span>
+                        <span className="text-xs text-faint">{tag.post_count}</span>
                       </Link>
                     ))}
                   </div>
@@ -434,10 +462,13 @@ export function HomePage() {
 
             case 'newsletter':
               return (
-                <section key="newsletter" className="mb-12 rounded-3xl bg-surface p-5 shadow-card sm:mb-16 sm:p-8">
+                <section key="newsletter" className="mb-12 rounded-2xl border border-border/70 bg-surface p-5 shadow-card sm:mb-16 sm:p-8">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <span className="eb-kicker">订阅</span>
+                      <span className="inline-flex items-center gap-2 text-xs font-medium text-brand">
+                        <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />
+                        订阅
+                      </span>
                       <h2 className="mt-3 font-heading text-2xl tracking-tight text-fg">订阅更新</h2>
                       <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-muted">
                         用任意 RSS 阅读器订阅（如 Feedly、Inoreader），新文章会自动送达，无需邮箱。
@@ -445,7 +476,7 @@ export function HomePage() {
                     </div>
                     <a
                       href="/rss.xml"
-                      className="inline-flex shrink-0 items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-medium text-brand-fg no-underline shadow-sm transition-colors hover:bg-brand-hover"
+                      className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-fg no-underline transition-colors hover:bg-brand-hover"
                     >
                       <Icon name="rss" size={16} />
                       <span>订阅 RSS</span>

@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
 import { Pagination } from '../components/ui/Pagination';
 import { PostCollection } from '../components/blog/PostListItem';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
+import { PageIntro } from '../components/layout/PageIntro';
 import { api, qs } from '../lib/api';
 import { fetchTags } from '../lib/resource';
 import { cn } from '../lib/utils';
@@ -22,8 +23,7 @@ function ListSkeleton({ count = 6 }: { count?: number }) {
   return (
     <div className="space-y-4">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="flex gap-4 rounded-2xl bg-surface p-4 shadow-card">
-          <Skeleton className="mt-1 h-3 w-5 shrink-0" />
+        <div key={i} className="flex gap-4 rounded-2xl border border-border/70 bg-surface p-4 shadow-card">
           <div className="w-full space-y-2.5">
             <Skeleton className="h-5 w-2/3" />
             <Skeleton className="h-3.5 w-full" />
@@ -65,28 +65,26 @@ export function PostListPage() {
     setParams(next, { replace: true });
   };
 
-  const offset = ((meta.page ?? page) - 1) * perPage;
-
   return (
     <PageWithSidebar>
-      <header className="mb-8 sm:mb-10">
-        <span className="eb-kicker">{activeTag ? '标签' : '索引'}</span>
-        <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">
-          {activeTag ? activeTag.name : '全部文章'}
-        </h1>
-        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">
-          <span>{meta.total != null ? `${meta.total} 篇` : '探索全部内容'}</span>
-          {activeTag && (
-            <button
-              type="button"
-              onClick={() => update({ tag: undefined })}
-              className="text-brand hover:underline"
-            >
-              清除筛选
-            </button>
-          )}
-        </p>
-      </header>
+      <PageIntro
+        label={activeTag ? '标签' : '索引'}
+        title={activeTag ? activeTag.name : '全部文章'}
+        meta={
+          <>
+            <span>{meta.total != null ? `${meta.total} 篇` : '探索全部内容'}</span>
+            {activeTag && (
+              <button
+                type="button"
+                onClick={() => update({ tag: undefined })}
+                className="rounded-full px-2 py-0.5 font-medium text-brand transition-colors hover:bg-brand/10"
+              >
+                清除筛选
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* 手机上标签太多时改成横向滑动，避免筛选条把列表推到首屏之外。 */}
       {tags.data && tags.data.length > 0 && (
@@ -118,7 +116,7 @@ export function PostListPage() {
               )}
             >
               {t.name}
-              <span className="eb-index-num">{t.post_count}</span>
+              <span className={cn('text-[11px] tabular-nums', tag === t.slug ? 'text-brand-fg/80' : 'text-faint')}>{t.post_count}</span>
             </button>
           ))}
         </div>
@@ -155,7 +153,7 @@ export function PostListPage() {
         />
       ) : (
         <>
-          <PostCollection posts={posts} offset={offset} />
+          <PostCollection posts={posts} />
           <Pagination
             className="mt-10 sm:mt-12"
             page={meta.page ?? 1}

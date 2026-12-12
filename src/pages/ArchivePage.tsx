@@ -4,6 +4,7 @@ import type { ArchiveEntry } from '@shared/types';
 import { EmptyState, Skeleton } from '../components/ui/Feedback';
 import { Icon } from '../components/ui/icons';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
+import { PageIntro } from '../components/layout/PageIntro';
 import { api } from '../lib/api';
 import { formatDateShort } from '../lib/format';
 import { useAsync, useDocumentTitle } from '../hooks';
@@ -61,24 +62,22 @@ export function ArchivePage() {
 
   return (
     <PageWithSidebar>
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-3 sm:mb-10">
-        <div>
-          <span className="eb-kicker">时间线</span>
-          <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">归档</h1>
-          <p className="mt-2 text-xs text-faint">
-            {total > 0 ? `${total} 篇` : '按时间浏览全部文章'}
-          </p>
-        </div>
-        {groups.length > 1 && (
-          <button
-            type="button"
-            onClick={toggleAll}
-            className="eb-kicker transition-colors hover:text-brand"
-          >
-            {allOpen ? '全部收起' : '全部展开'}
-          </button>
-        )}
-      </header>
+      <PageIntro
+        label="时间线"
+        title="归档"
+        meta={total > 0 ? `${total} 篇` : '按时间浏览全部文章'}
+        actions={
+          groups.length > 1 ? (
+            <button
+              type="button"
+              onClick={toggleAll}
+              className="rounded-full px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-brand"
+            >
+              {allOpen ? '全部收起' : '全部展开'}
+            </button>
+          ) : undefined
+        }
+      />
 
       {loading && !data ? (
         <div className="space-y-3">
@@ -93,12 +92,12 @@ export function ArchivePage() {
           {groups.map(([year, posts]) => {
             const open = openYears.has(year);
             return (
-              <section key={year} className="rounded-2xl bg-surface p-4 shadow-card sm:p-5">
+              <section key={year} className="rounded-2xl border border-border/70 bg-surface p-4 shadow-card sm:p-5">
                 <button
                   type="button"
                   onClick={() => toggleYear(year)}
                   aria-expanded={open}
-                  className="group flex w-full items-center gap-3 py-1 text-left"
+                  className="group flex w-full items-center gap-3 rounded-lg py-1 text-left"
                 >
                   <Icon
                     name="chevronRight"
@@ -106,7 +105,7 @@ export function ArchivePage() {
                     className={cn('shrink-0 text-faint transition-transform', open && 'rotate-90')}
                   />
                   <span className="font-heading text-xl text-fg">{year}</span>
-                  <span className="eb-index-num flex h-6 min-w-6 items-center justify-center rounded-full bg-surface-2 px-1.5">
+                  <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-surface-2 px-1.5 text-[11px] font-medium tabular-nums text-muted">
                     {posts.length}
                   </span>
                 </button>
@@ -116,7 +115,7 @@ export function ArchivePage() {
                       <li key={post.slug}>
                         <Link
                           to={`/posts/${encodeURIComponent(post.slug)}`}
-                          className="eb-index-row group flex items-baseline gap-3 rounded-xl px-2 py-2 no-underline transition-colors hover:bg-surface-2"
+                          className="group flex items-baseline gap-3 rounded-xl px-2 py-2 no-underline transition-colors hover:bg-surface-2"
                         >
                           <time className="shrink-0 text-xs tabular-nums text-faint">
                             {formatDateShort(post.published_at ?? post.created_at).slice(5)}

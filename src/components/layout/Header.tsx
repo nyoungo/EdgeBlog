@@ -26,10 +26,10 @@ function navLinkClass(style: NavStyle, active: boolean): string {
       active ? 'bg-fg/[0.08] text-fg' : 'text-muted hover:bg-fg/[0.05] hover:text-fg',
     );
   }
-  // default: 现代胶囊导航项,不再用下划线。
+  // default：柔和胶囊导航，当前页用品牌色浅底标注，与后台侧栏同一套语言。
   return cn(
-    'rounded-full px-3.5 py-2 text-sm font-medium transition-colors',
-    active ? 'bg-fg/[0.07] text-fg' : 'text-muted hover:bg-fg/5 hover:text-fg',
+    'rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
+    active ? 'bg-brand/10 text-brand' : 'text-muted hover:bg-fg/5 hover:text-fg',
   );
 }
 
@@ -37,7 +37,7 @@ function navLinkClass(style: NavStyle, active: boolean): string {
 function verticalNavItemClass(style: NavStyle, align: NavAlign, active: boolean): string {
   const justify =
     align === 'center' ? 'justify-center text-center' : align === 'right' ? 'justify-end text-right' : 'justify-start';
-  const rowBase = 'flex w-full items-center rounded-xl px-3 py-2 text-sm font-medium transition-colors';
+  const rowBase = 'flex w-full items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors';
   if (style === 'pill') {
     return cn(
       'flex w-full items-center rounded-full px-3.5 py-2 text-sm font-medium transition-colors',
@@ -48,7 +48,9 @@ function verticalNavItemClass(style: NavStyle, align: NavAlign, active: boolean)
   return cn(
     rowBase,
     justify,
-    active ? 'bg-fg/[0.06] text-fg' : 'text-muted hover:bg-fg/[0.04] hover:text-fg',
+    active
+      ? 'bg-brand/10 font-medium text-brand'
+      : 'text-muted hover:bg-surface-2/70 hover:text-fg',
   );
 }
 
@@ -195,7 +197,7 @@ export function Header() {
     ? 'eb-header-on-media border-transparent bg-transparent'
     : header.background === 'glass' || header.background === 'transparent'
       ? 'eb-glass-bar'
-      : 'bg-surface/95 backdrop-blur-md';
+      : 'border-b border-border/70 bg-surface/95 backdrop-blur-md';
 
   const renderLogo = (className?: string) => (
     <Link
@@ -209,10 +211,10 @@ export function Header() {
         <img src={site.logo.imageUrl} alt={site.name} className="h-7 w-auto max-w-36 object-contain" />
       ) : (
         <>
-          <span className="eb-logo-mark flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-xs font-bold text-brand-fg">
+          <span className="eb-logo-mark flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand font-display text-[13px] font-semibold text-brand-fg shadow-sm">
             {logoText.slice(0, 1).toUpperCase()}
           </span>
-          <span className="eb-logo-text max-w-[42vw] truncate text-[15px] font-semibold sm:max-w-xs">
+          <span className="eb-logo-text max-w-[42vw] truncate font-heading text-[15px] font-semibold tracking-tight sm:max-w-xs">
             {logoText}
           </span>
         </>
@@ -243,7 +245,7 @@ export function Header() {
         'max-h-[calc(100dvh-var(--eb-header-h,64px))] overflow-y-auto overscroll-contain md:hidden',
         header.background === 'glass' || header.background === 'transparent'
           ? 'eb-glass-panel border-x-0 border-b-0'
-          : 'bg-surface shadow-card',
+          : 'border-b border-border/70 bg-surface shadow-card',
       )}
     >
       <nav className="eb-header-nav container-page flex flex-col py-2">
@@ -270,8 +272,8 @@ export function Header() {
               style={navStyle}
               className={({ isActive }) =>
                 cn(
-                  'rounded-xl px-3 py-2.5 text-sm font-medium hover:bg-fg/5',
-                  isActive ? 'text-fg' : 'text-muted',
+                  'rounded-xl px-3 py-2.5 text-sm font-medium',
+                  isActive ? 'bg-brand/10 text-brand' : 'text-muted hover:bg-fg/5 hover:text-fg',
                 )
               }
             >

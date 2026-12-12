@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { EmptyState, Skeleton } from '../components/ui/Feedback';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
+import { PageIntro } from '../components/layout/PageIntro';
 import { fetchTags } from '../lib/resource';
 import { useAsync, useDocumentTitle } from '../hooks';
 import { useSettings } from '../providers/SettingsProvider';
@@ -12,13 +13,11 @@ export function TagsPage() {
 
   return (
     <PageWithSidebar>
-      <header className="mb-8 sm:mb-10">
-        <span className="eb-kicker">分类</span>
-        <h1 className="mt-3 font-heading text-3xl tracking-tight text-fg sm:text-4xl">标签</h1>
-        <p className="mt-2 text-xs text-faint">
-          {data ? `${data.length} 个标签` : '按主题浏览文章'}
-        </p>
-      </header>
+      <PageIntro
+        label="分类"
+        title="标签"
+        meta={data ? `${data.length} 个标签` : '按主题浏览文章'}
+      />
 
       {loading && !data ? (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -34,12 +33,14 @@ export function TagsPage() {
             <Link
               key={tag.id}
               to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
-              className="group flex items-center justify-between gap-4 rounded-2xl bg-surface px-4 py-3.5 no-underline shadow-card transition-shadow hover:shadow-lift sm:px-5 sm:py-4"
+              className="group flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-surface px-4 py-3.5 no-underline shadow-card transition-shadow hover:shadow-lift sm:px-5 sm:py-4"
             >
               <span className="font-medium text-fg transition-colors group-hover:text-brand">
                 {tag.name}
               </span>
-              <span className="eb-index-num rounded-full bg-surface-2 px-2.5 py-1">{tag.post_count}</span>
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-medium tabular-nums text-muted">
+                {tag.post_count}
+              </span>
             </Link>
           ))}
         </div>

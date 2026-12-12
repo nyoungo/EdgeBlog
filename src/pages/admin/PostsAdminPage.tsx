@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Input, Select } from '../../components/ui/Field';
 import { EmptyState, Skeleton } from '../../components/ui/Feedback';
 import { Section } from '../../components/ui/Section';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { StatusBadge } from '../../components/ui/Badge';
 import { Icon } from '../../components/ui/icons';
 import { Pagination } from '../../components/ui/Pagination';
@@ -197,36 +198,39 @@ export function PostsAdminPage() {
 
   return (
     <div className="w-full">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-fg">
+      <PageHeader
+        title={
+          <>
             {trash ? '回收站' : '文章管理'}
-            {trash && <Icon name="trash" size={18} className="text-faint" />}
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            {trash
-              ? '删除的文章会先进入这里,可随时恢复或彻底删除'
-              : meta.total != null
-                ? `共 ${meta.total} 篇文章`
-                : '管理全部文章'}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={() => update({ trash: trash ? undefined : '1', status: undefined })}>
-            <Icon name={trash ? 'arrowLeft' : 'trash'} size={16} />
-            {trash ? '返回文章' : '回收站'}
-          </Button>
-          {!trash && (
-            <Link
-              to="/admin/posts/new"
-              className="inline-flex h-10 items-center gap-2 rounded-md bg-brand px-4 text-sm font-medium text-brand-fg transition-colors hover:bg-brand-hover"
-            >
-              <Icon name="plus" size={17} />
-              新建文章
-            </Link>
-          )}
-        </div>
-      </header>
+            {trash && <Icon name="trash" size={18} className="ml-2 inline text-faint" />}
+          </>
+        }
+        description={
+          trash
+            ? '删除的文章会先进入这里,可随时恢复或彻底删除'
+            : meta.total != null
+              ? `共 ${meta.total} 篇文章`
+              : '管理全部文章'
+        }
+        icon="fileText"
+        actions={
+          <>
+            <Button variant="ghost" onClick={() => update({ trash: trash ? undefined : '1', status: undefined })}>
+              <Icon name={trash ? 'arrowLeft' : 'trash'} size={16} />
+              {trash ? '返回文章' : '回收站'}
+            </Button>
+            {!trash && (
+              <Link
+                to="/admin/posts/new"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-4 text-sm font-medium text-brand-fg transition-colors hover:bg-brand-hover"
+              >
+                <Icon name="plus" size={17} />
+                新建文章
+              </Link>
+            )}
+          </>
+        }
+      />
 
       {!trash && (
         <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3">
@@ -331,7 +335,7 @@ export function PostsAdminPage() {
           bodyClassName="p-0"
         >
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm sm:min-w-[720px]">
+            <table className="w-full min-w-[340px] text-sm sm:min-w-[720px]">
               <thead>
                 <tr className="border-b border-border text-left text-xs text-faint">
                   <th className="w-10 px-3 py-2.5 sm:py-3">
@@ -344,9 +348,9 @@ export function PostsAdminPage() {
                     />
                   </th>
                   <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">标题</th>
-                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">状态</th>
-                  <th className="px-3 py-2.5 font-medium sm:px-4 sm:py-3">{trash ? '删除时间' : '浏览量'}</th>
-                  {/* 手机屏宽放不下六列：更新时间在窄屏隐藏，桌面端照常显示。 */}
+                  <th className="hidden px-3 py-2.5 font-medium sm:table-cell sm:px-4 sm:py-3">状态</th>
+                  <th className="hidden px-3 py-2.5 font-medium sm:table-cell sm:px-4 sm:py-3">{trash ? '删除时间' : '浏览量'}</th>
+                  {/* 手机屏宽放不下六列：更新时间与浏览量在窄屏隐藏，桌面端照常显示。 */}
                   <th className="hidden px-4 py-3 font-medium sm:table-cell">
                     {trash ? '原发布时间' : '更新时间'}
                   </th>
@@ -365,7 +369,7 @@ export function PostsAdminPage() {
                         className="h-4 w-4 accent-[rgb(var(--c-brand))]"
                       />
                     </td>
-                    <td className="px-3 py-2.5 sm:px-4 sm:py-3">
+                    <td className="px-3 py-2.5 sm:min-w-[12rem] sm:px-4 sm:py-3">
                       {trash ? (
                         <span className="font-medium text-fg">{post.title}</span>
                       ) : (
@@ -381,6 +385,10 @@ export function PostsAdminPage() {
                       {post.tags.length > 0 && (
                         <p className="mt-0.5 text-xs text-faint">{post.tags.map((t) => t.name).join(' · ')}</p>
                       )}
+                      {/* 手机端隐藏了状态列，状态徽标并到标题下面，避免横向滚动找列。 */}
+                      <span className="mt-1 flex sm:hidden">
+                        <StatusBadge status={post.status} />
+                      </span>
                       {post.column && (
                         <Link
                           to={`/columns/${post.column.slug}`}
@@ -393,10 +401,10 @@ export function PostsAdminPage() {
                         </Link>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 sm:px-4 sm:py-3">
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 sm:table-cell sm:px-4 sm:py-3">
                       <StatusBadge status={post.status} />
                     </td>
-                    <td className="px-3 py-2.5 sm:px-4 sm:py-3 text-muted">
+                    <td className="hidden px-3 py-2.5 text-muted sm:table-cell sm:px-4 sm:py-3">
                       {trash ? formatDateTime(post.deleted_at ?? '') : formatNumber(post.views)}
                     </td>
                     <td className="hidden px-4 py-3 text-muted sm:table-cell">
@@ -431,21 +439,21 @@ export function PostsAdminPage() {
                               onClick={() => void togglePin(post)}
                               disabled={busy}
                               className={cn(
-                                'flex h-8 items-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-surface-2',
+                                'flex h-8 w-8 items-center justify-center rounded-md px-0 text-xs transition-colors hover:bg-surface-2 sm:w-auto sm:gap-1 sm:px-2',
                                 post.pinned ? 'text-brand' : 'text-muted hover:text-fg',
                               )}
                               title={post.pinned ? '取消置顶' : '置顶'}
                               aria-label={post.pinned ? `取消《${post.title}》置顶` : `置顶《${post.title}》`}
                             >
                               <Icon name="pin" size={15} />
-                              {post.pinned ? '取消置顶' : '置顶'}
+                              <span className="hidden sm:inline">{post.pinned ? '取消置顶' : '置顶'}</span>
                             </button>
                             {post.status === 'published' && (
                               <a
                                 href={`/posts/${post.slug}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                                className="hidden h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-fg sm:flex"
                                 title="预览"
                               >
                                 <Icon name="externalLink" size={16} />

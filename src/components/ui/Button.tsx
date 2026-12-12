@@ -15,9 +15,9 @@ export type ButtonVariant =
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-brand text-brand-fg shadow-sm hover:bg-brand-hover active:bg-brand-active',
-  secondary: 'bg-surface-2 text-fg hover:bg-surface-2/70',
-  outline: 'border border-border bg-surface text-fg hover:bg-surface-2',
+  primary: 'bg-brand text-brand-fg hover:bg-brand-hover active:bg-brand-active',
+  secondary: 'border border-border/70 bg-surface-2/70 text-fg hover:bg-surface-2',
+  outline: 'border border-border bg-surface text-fg hover:border-brand/35 hover:bg-surface-2/60',
   ghost: 'text-muted hover:bg-surface-2 hover:text-fg',
   danger: 'bg-danger text-white hover:bg-danger/90',
   glass: 'border border-fg/10 bg-fg/[0.04] text-fg backdrop-blur-md hover:bg-fg/[0.08]',
@@ -26,11 +26,11 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: 'h-8 gap-1.5 px-3 text-[13px]',
-  md: 'h-10 gap-2 px-4 text-sm',
+  sm: 'h-9 gap-1.5 px-3 text-[13px]',
+  md: 'h-11 gap-2 px-4 text-sm',
   lg: 'h-12 gap-2 px-6 text-base',
-  icon: 'size-10',
-  'icon-sm': 'size-8',
+  icon: 'size-11',
+  'icon-sm': 'size-9',
 };
 
 export interface ButtonStyleOptions {
@@ -49,7 +49,9 @@ export function buttonStyles({
 }: ButtonStyleOptions = {}): string {
   return cn(
     'inline-flex select-none items-center justify-center whitespace-nowrap rounded-lg font-medium',
-    'transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50',
+    'transition-[background-color,border-color,color,transform] duration-150 active:translate-y-px',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:ring-offset-2 focus-visible:ring-offset-bg',
+    'disabled:pointer-events-none disabled:opacity-50',
     VARIANTS[variant],
     SIZES[size],
     block && 'w-full',

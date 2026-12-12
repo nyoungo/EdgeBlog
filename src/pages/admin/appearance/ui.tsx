@@ -142,7 +142,7 @@ export function ColorField({
       <div className="flex items-center gap-2">
         <input
           type="color"
-          value={HEX.test(value) ? value : '#6366f1'}
+          value={HEX.test(value) ? value : '#2059e8'}
           onChange={(e) => onChange(e.target.value)}
           className="h-10 w-11 shrink-0 cursor-pointer rounded-lg bg-transparent p-0.5 ring-1 ring-fg/10"
           aria-label={`选择${label}颜色`}

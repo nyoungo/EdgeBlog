@@ -41,6 +41,7 @@ import { Input, Select, Textarea } from '../../components/ui/Field';
 import { Switch } from '../../components/ui/Switch';
 import { Badge, StatusBadge } from '../../components/ui/Badge';
 import { Card, EmptyState, ErrorState, Skeleton } from '../../components/ui/Feedback';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { Icon } from '../../components/ui/icons';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -341,18 +342,17 @@ export function AutomationPage() {
 
   return (
     <div className="w-full">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg">定时发文</h1>
-          <p className="mt-1 text-sm text-muted">
-            用工作流编排取材、正文、配图、封面、质检与发布，到点按节点顺序执行；时间按北京时间（UTC+8）。
-          </p>
-        </div>
-        <Button className="w-full sm:w-auto" onClick={openCreate}>
-          <Icon name="plus" size={16} />
-          新建任务
-        </Button>
-      </header>
+      <PageHeader
+        title="定时发文"
+        icon="wand"
+        description="用工作流编排取材、正文、配图、封面、质检与发布，到点按节点顺序执行；时间按北京时间（UTC+8）。"
+        actions={
+          <Button className="w-full sm:w-auto" onClick={openCreate}>
+            <Icon name="plus" size={16} />
+            新建任务
+          </Button>
+        }
+      />
 
       {loadError ? (
         <ErrorState description={loadError} onRetry={reload} />

@@ -23,9 +23,9 @@ const FONT_SIZE: Record<ThemeSettings['fontScale'], string> = {
 
 export const RADIUS: Record<ThemeSettings['radius'], string> = {
   none: '0px',
-  sm: '8px',
+  sm: '10px',
   md: '12px',
-  lg: '16px',
+  lg: '18px',
 };
 
 const LINE_HEIGHT: Record<ThemeSettings['lineHeight'], string> = {

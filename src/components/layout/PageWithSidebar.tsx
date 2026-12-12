@@ -22,7 +22,7 @@ export function PageWithSidebar({
   const { settings } = useSettings();
   const position = settings.layout.sidebar;
   const showRail = position !== 'none' && hasVisibleSidebarCards(settings.layout.sidebarModules);
-  const spacing = afterHero ? 'pb-10 pt-12 sm:pb-12 sm:pt-20' : 'py-8 sm:py-12';
+  const spacing = afterHero ? 'pb-12 pt-12 sm:pb-16 sm:pt-20' : 'py-10 sm:py-14';
 
   if (!showRail) {
     return <div className={cn('container-page', spacing, className)}>{children}</div>;

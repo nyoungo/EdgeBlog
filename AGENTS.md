@@ -764,6 +764,28 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
 
 ## 前端
 
+### 页面骨架统一走 `PageHeader` / `TabBar` / `ActionBar` 与 `PageIntro`，不要手搓
+
+视觉语言已定成「云白 / Soft Tech」（冷白底 + 纯白卡面 + 单一电光蓝强调色），**页面结构
+也要统一**，否则会出现「有的页面有页签、有的没有」「有的顶部切换、有的侧边切换」。规则：
+
+- 后台任何页面的页头一律 `<PageHeader title description icon actions>`，编辑页的返回
+  按钮走 `leading`；不要自己写 `<h1 className="text-xl font-bold">`。
+- 后台二级导航（设置分组、评论状态这类「同一页内的视图切换」）一律
+  `<TabBar items value onChange>`，统一在页头下方横向排列，激活态是品牌浅底胶囊
+  `bg-brand/10 text-brand`。不要一边用侧边分组导航、一边用顶部页签。
+- 后台的保存/批量操作统一 `<ActionBar>`（悬浮在内容底部），不要在页面里再写一条
+  `sticky bottom-0` 的自定义操作条。
+- 前台二级页面（列表、标签、专栏、归档、搜索、关于）顶部统一
+  `<PageIntro label title meta actions>`；页头的胶囊标签一律 `<LabelPill>`（渲染成链接时用
+  `pillClass`），不要再手抄 `rounded-full border border-border/80 bg-surface/80 …`。
+- 文章/专栏详情这类带面包屑与正文的页头保留各自的文章头（标题用 `eb-display`），但胶囊
+  标签必须复用 `LabelPill`，标题字号与页头间距跟 `PageIntro` 保持一致。
+- 旧的编辑式装饰（`.eb-kicker` / `.eb-index-num` / `.eb-index-row`）已删除，不要再加回来。
+
+三类组件分别在 `src/components/admin/PageChrome.tsx`、
+`src/components/layout/PageIntro.tsx`。新增页面前先看现有页面怎么用，而不是复制旧页面。
+
 ### `cn()` 必须做冲突消解，否则「组件默认值 + 调用方覆盖」会随机失效
 
 `cn()` 若只用 `clsx` 拼接，`'max-w-md'` 与调用方的 `'max-w-3xl'` 会同时保留，谁生效

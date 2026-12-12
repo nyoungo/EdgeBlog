@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
 import { Section } from '../../components/ui/Section';
+import { PageHeader } from '../../components/admin/PageChrome';
 import { Icon } from '../../components/ui/icons';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { api } from '../../lib/api';
@@ -71,10 +72,7 @@ export function AccountPage() {
 
   return (
     <div className="w-full">
-      <header className="mb-6">
-        <h1 className="text-xl font-bold tracking-tight text-fg">账号安全</h1>
-        <p className="mt-1 text-sm text-muted">管理当前管理员的登录凭据</p>
-      </header>
+      <PageHeader title="账号安全" icon="lock" description="管理当前管理员的登录凭据" />
 
       {/*
         Wide screens use a 12-column grid: identity + sessions stack in the

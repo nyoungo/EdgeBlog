@@ -86,7 +86,7 @@ export function IdentityTab() {
 
       <Section
         title="关于卡片"
-        description="首页侧栏的「关于」卡片,可单独设置圆形头像与简介"
+        description="首页侧栏的「关于」卡片,可单独设置头像与简介"
         icon="image"
         className="xl:col-span-2"
       >
@@ -96,14 +96,14 @@ export function IdentityTab() {
               <img
                 src={aboutAvatar}
                 alt=""
-                className="size-16 shrink-0 rounded-full object-cover ring-1 ring-fg/10"
+                className="size-16 shrink-0 rounded-lg border border-border/60 object-cover"
               />
             ) : (
-              <span className="grid size-16 shrink-0 place-items-center rounded-full bg-brand text-lg font-bold text-brand-fg">
+              <span className="grid size-16 shrink-0 place-items-center rounded-lg bg-brand/10 font-display text-xl font-semibold text-brand ring-1 ring-brand/20">
                 {(site.logo.text || site.name || 'E').slice(0, 1).toUpperCase()}
               </span>
             )}
-            <span className="text-[11px] text-faint">圆形头像</span>
+            <span className="text-[11px] text-faint">头像</span>
           </div>
           <div className="space-y-3">
             <MediaField
@@ -111,7 +111,7 @@ export function IdentityTab() {
               value={site.aboutLogo ?? ''}
               placeholder="留空使用站点 Logo 或首字母"
               preview={false}
-              hint="建议上传正方形图片,卡片内按圆形裁切显示。"
+              hint="建议上传正方形图片,卡片内按圆角裁切显示。"
               onChange={(aboutLogo) => setSite({ aboutLogo })}
               onPick={() => pickMedia('image', (item) => setSite({ aboutLogo: item.url }))}
             />

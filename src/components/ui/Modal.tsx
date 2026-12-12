@@ -96,7 +96,7 @@ export function Modal({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-full w-full max-w-md animate-fade-up flex-col rounded-3xl bg-surface p-4 shadow-pop ring-1 ring-fg/5 sm:p-5',
+          'relative z-10 flex max-h-full w-full max-w-md animate-fade-up flex-col rounded-2xl border border-border/70 bg-surface p-4 shadow-pop sm:p-5',
           className,
         )}
       >

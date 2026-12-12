@@ -10,6 +10,7 @@ import { Input, Select, Textarea } from '../../components/ui/Field';
 import { ComboBox } from '../../components/ui/ComboBox';
 import { Switch } from '../../components/ui/Switch';
 import { Section } from '../../components/ui/Section';
+import { PageHeader, ActionBar } from '../../components/admin/PageChrome';
 import { Icon } from '../../components/ui/icons';
 import { cn } from '../../lib/utils';
 
@@ -300,22 +301,11 @@ export function AiSettingsPage() {
 
   return (
     <div className="pb-16">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-fg">AI 设置</h1>
-          <p className="mt-1 text-sm text-muted">
-            默认使用 Cloudflare Workers AI，也可接入任意 OpenAI 兼容服务；接口密钥只保存在服务端
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={restoreDefaults}>
-            <Icon name="close" size={16} /> 恢复默认值
-          </Button>
-          <Button onClick={() => void save()} loading={saving}>
-            <Icon name="save" size={16} /> 保存
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title="AI 设置"
+        icon="sparkles"
+        description="默认使用 Cloudflare Workers AI，也可接入任意 OpenAI 兼容服务；接口密钥只保存在服务端"
+      />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Section
@@ -752,6 +742,15 @@ export function AiSettingsPage() {
           />
         </Section>
       </div>
+
+      <ActionBar status="修改后点击保存，立即生效">
+        <Button variant="ghost" onClick={restoreDefaults}>
+          <Icon name="close" size={16} /> 恢复默认值
+        </Button>
+        <Button onClick={() => void save()} loading={saving}>
+          <Icon name="save" size={16} /> 保存
+        </Button>
+      </ActionBar>
     </div>
   );
 }
