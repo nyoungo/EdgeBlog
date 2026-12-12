@@ -67,7 +67,6 @@ export function absoluteUrl(value: string | null | undefined, origin: string): s
 }
 
 const TITLES: Record<string, string> = {
-  '/posts': '文章',
   '/columns': '专栏',
   '/tags': '标签',
   '/archive': '归档',
@@ -75,7 +74,7 @@ const TITLES: Record<string, string> = {
 };
 
 /** Static SPA routes that legitimately render the shell (not a 404). */
-const STATIC_PATHS = new Set(['/', '/posts', '/columns', '/tags', '/archive', '/search', '/about', '/admin']);
+const STATIC_PATHS = new Set(['/', '/columns', '/tags', '/archive', '/search', '/about', '/admin']);
 
 /**
  * Resolve the metadata for a given request URL.

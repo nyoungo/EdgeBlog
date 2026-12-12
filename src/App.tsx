@@ -8,7 +8,6 @@ import { AuthProvider } from './providers/AuthProvider';
 import { ToastProvider } from './providers/ToastProvider';
 
 import { HomePage } from './pages/HomePage';
-import { PostListPage } from './pages/PostListPage';
 import { ColumnsPage } from './pages/ColumnsPage';
 import { TagsPage } from './pages/TagsPage';
 import { ArchivePage } from './pages/ArchivePage';
@@ -84,7 +83,6 @@ export function App() {
               <Routes>
                 <Route element={<RootLayout />}>
                   <Route index element={<HomePage />} />
-                  <Route path="posts" element={<PostListPage />} />
                   <Route path="posts/:slug" element={<PublicRoute><PostDetailPage /></PublicRoute>} />
                   <Route path="columns" element={<ColumnsPage />} />
                   <Route

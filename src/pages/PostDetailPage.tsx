@@ -104,8 +104,8 @@ export function PostDetailPage() {
         </span>
         <h1 className="text-2xl font-bold text-fg">文章不存在</h1>
         <p className="mt-2 text-sm text-muted">它可能已被删除，或从未发布。</p>
-        <Link to="/posts" className={buttonStyles({ className: 'mt-6' })}>
-          返回文章列表
+        <Link to="/" className={buttonStyles({ className: 'mt-6' })}>
+          返回首页
         </Link>
       </div>
     );
@@ -138,9 +138,7 @@ export function PostDetailPage() {
             </Link>
           </>
         ) : (
-          <Link to="/posts" className="no-underline transition-colors hover:text-fg">
-            文章
-          </Link>
+          <span className="text-fg">文章</span>
         )}
       </nav>
 
@@ -213,7 +211,7 @@ export function PostDetailPage() {
             {detail.tags.map((tag) => (
               <Link
                 key={tag.id}
-                to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
+                to={`/?tag=${encodeURIComponent(tag.slug)}#latest`}
                 className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface px-3 py-1 text-xs font-medium text-muted no-underline transition-colors hover:border-brand/40 hover:text-brand"
               >
                 <Icon name="tag" size={12} />

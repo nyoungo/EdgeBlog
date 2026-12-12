@@ -32,7 +32,7 @@ export function TagsPage() {
           {data.map((tag) => (
             <Link
               key={tag.id}
-              to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
+              to={`/?tag=${encodeURIComponent(tag.slug)}#latest`}
               className="group flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-surface px-4 py-3.5 no-underline shadow-card transition-shadow hover:shadow-lift sm:px-5 sm:py-4"
             >
               <span className="font-medium text-fg transition-colors group-hover:text-brand">

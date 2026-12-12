@@ -218,6 +218,12 @@ async function handleRequest(
   if (path === '/sitemap.xml') return sitemapResponse(env, request, url);
   if (path === '/robots.txt') return robotsResponse(env, url);
 
+  // `/posts` 列表页已并入首页「最新」（改为分页按钮），旧链接永久跳回首页列表。
+  // 保留查询串，让 `/posts?tag=x` / `/posts?page=2` 仍然落在对应的筛选与页码上。
+  if ((path === '/posts' || path === '/posts/') && (request.method === 'GET' || request.method === 'HEAD')) {
+    return Response.redirect(`${url.origin}/${url.search}#latest`, 301);
+  }
+
   if (wantsHtmlNavigation(request, url)) {
     const shell = await serveShell(env, request, url);
     if (shell) return shell;

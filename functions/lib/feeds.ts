@@ -14,7 +14,6 @@ import { getSettings } from './settings';
 
 const STATIC_PAGES: Array<{ path: string; changefreq: string; priority: string }> = [
   { path: '/', changefreq: 'daily', priority: '1.0' },
-  { path: '/posts', changefreq: 'daily', priority: '0.9' },
   { path: '/columns', changefreq: 'weekly', priority: '0.8' },
   { path: '/tags', changefreq: 'weekly', priority: '0.6' },
   { path: '/archive', changefreq: 'weekly', priority: '0.5' },

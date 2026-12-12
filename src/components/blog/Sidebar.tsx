@@ -115,7 +115,7 @@ export function Sidebar() {
           label="最新"
           action={
             <Link
-              to="/posts"
+              to="/#latest"
               viewTransition={vt}
               className="inline-flex items-center gap-1 text-xs font-medium text-muted no-underline transition-colors hover:text-brand"
             >
@@ -201,7 +201,7 @@ export function Sidebar() {
             {tags.data.map((tag) => (
               <Link
                 key={tag.id}
-                to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
+                to={`/?tag=${encodeURIComponent(tag.slug)}#latest`}
                 className="group inline-flex items-baseline gap-1.5 text-sm text-muted no-underline transition-colors hover:text-brand"
               >
                 {tag.name}

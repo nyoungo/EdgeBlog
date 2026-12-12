@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Link } from 'react-router-dom';
-import type { HeaderSettings, HeroSettings, PostSummary } from '@shared/types';
-import { EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui/Feedback';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import type { ApiMeta, HeaderSettings, HeroSettings, PostSummary } from '@shared/types';
+import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
 import { Icon } from '../components/ui/icons';
+import { Pagination } from '../components/ui/Pagination';
 import { PostCollection } from '../components/blog/PostListItem';
 import { HeroBackgroundVideo } from '../components/blog/HeroBackgroundVideo';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
@@ -10,7 +11,7 @@ import { api, qs } from '../lib/api';
 import { resolveHeroMedia } from '../lib/hero-media';
 import { fetchTags } from '../lib/resource';
 import { cn } from '../lib/utils';
-import { useAsync, useDocumentTitle, useInfiniteScroll, useMediaQuery, useScrolled } from '../hooks';
+import { useAsync, useDocumentTitle, useMediaQuery, useScrolled } from '../hooks';
 import { useSettings } from '../providers/SettingsProvider';
 
 type HeroStyle = CSSProperties & Record<`--${string}`, string>;
@@ -20,10 +21,12 @@ function SectionHeading({
   title,
   href,
   linkLabel = '全部',
+  right,
 }: {
   title: string;
   href?: string;
   linkLabel?: string;
+  right?: ReactNode;
 }) {
   return (
     <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
@@ -33,15 +36,16 @@ function SectionHeading({
           {title}
         </h2>
       </div>
-      {href && (
-        <Link
-          to={href}
-          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
-        >
-          {linkLabel}
-          <Icon name="arrowRight" size={13} />
-        </Link>
-      )}
+      {right ??
+        (href && (
+          <Link
+            to={href}
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
+          >
+            {linkLabel}
+            <Icon name="arrowRight" size={13} />
+          </Link>
+        ))}
     </div>
   );
 }
@@ -70,7 +74,6 @@ function HomeHero({
   full: boolean;
 }) {
   const media = resolveHeroMedia(hero);
-  const { settings } = useSettings();
   // 手机 / 平板不加载视频：直接显示封面图，省流量也避开自动播放限制。
   const compact = useMediaQuery('(max-width: 767px), (hover: none) and (pointer: coarse)');
   // 向下箭头只在页面还停在最顶部时出现，一旦开始滚动就淡出。
@@ -198,26 +201,6 @@ function HomeHero({
               {description}
             </p>
           )}
-
-          <div className={cn('mt-8 flex items-center gap-3 sm:mt-10', centered && 'justify-center')}>
-            <Link
-              to="/posts"
-              viewTransition={settings.features.viewTransitions}
-              className={cn(
-                'group inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium no-underline shadow-sm transition-colors',
-                onMedia
-                  ? 'bg-white text-slate-900 hover:bg-white/90'
-                  : 'bg-brand text-brand-fg hover:bg-brand-hover',
-              )}
-            >
-              浏览全部文章
-              <Icon
-                name="arrowRight"
-                size={14}
-                className="transition-transform duration-200 group-hover:translate-x-0.5"
-              />
-            </Link>
-          </div>
         </div>
       </div>
 
@@ -266,72 +249,48 @@ function RowSkeleton({ count = 5 }: { count?: number }) {
 }
 
 /**
- * 首页「最新」文章的无限滚动数据源。
+ * 首页「最新」文章的分页数据源。
  *
- * 首次拉第 1 页；滚动到哨兵处再按页追加。追加时按文章 id 去重——两次请求
- * 之间可能有新文章发布，纯页码翻页会让上一篇落到第 2 页而重复出现。
+ * 不再自动追加：页码由 URL 的 `?page=` 决定，点分页按钮才换页；`?tag=` 承接
+ * 原 `/posts?tag=` 的标签筛选入口。
  */
-function useLatestFeed(enabled: boolean, perPage: number) {
+function useLatestFeed(enabled: boolean, perPage: number, page: number, tag: string) {
   const [posts, setPosts] = useState<PostSummary[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [meta, setMeta] = useState<ApiMeta>({});
   const [loading, setLoading] = useState(enabled);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
-  const busy = useRef(false);
-
-  const load = useCallback(
-    async (target: number, replace: boolean) => {
-      if (busy.current) return;
-      busy.current = true;
-      setError(null);
-      if (replace) setLoading(true);
-      else setLoadingMore(true);
-      try {
-        const res = await api.get<PostSummary[]>(
-          `/posts${qs({ page: target, perPage, sort: 'newest' })}`,
-        );
-        setTotalPages(res.meta?.totalPages ?? 1);
-        setPage(target);
-        setPosts((prev) => {
-          const next = replace ? res.data : [...prev, ...res.data];
-          const seen = new Set<number>();
-          return next.filter((post) => {
-            if (seen.has(post.id)) return false;
-            seen.add(post.id);
-            return true;
-          });
-        });
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '加载失败');
-      } finally {
-        busy.current = false;
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    },
-    [perPage],
-  );
 
   useEffect(() => {
     if (!enabled) {
       setPosts([]);
+      setMeta({});
       setLoading(false);
       return;
     }
-    void load(1, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, perPage, nonce]);
+    let cancelled = false;
+    // 翻页时保留上一页内容，避免分页按钮随骨架屏一起消失再出现造成跳动。
+    setLoading(true);
+    setError(null);
+    api
+      .get<PostSummary[]>(`/posts${qs({ page, perPage, tag: tag || undefined, sort: 'newest' })}`)
+      .then((res) => {
+        if (cancelled) return;
+        setPosts(res.data);
+        setMeta(res.meta ?? {});
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : '加载失败');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, page, perPage, tag, nonce]);
 
-  const hasMore = page < totalPages;
-  const loadMore = useCallback(() => {
-    if (hasMore) void load(page + 1, false);
-  }, [hasMore, page, load]);
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  const sentinelRef = useInfiniteScroll(loadMore, enabled && hasMore, posts.length);
-
-  return { posts, loading, loadingMore, error, hasMore, reload, retry: loadMore, sentinelRef };
+  return { posts, meta, loading, error, reload: () => setNonce((n) => n + 1) };
 }
 
 export function HomePage() {
@@ -339,17 +298,19 @@ export function HomePage() {
   const { site, layout } = settings;
   const perPage = layout.postsPerPage;
 
-  // Match the server-rendered title for `/`; without this the article title
-  // from the previous route sticks around after navigating back home.
-  useDocumentTitle(site.tagline ? `${site.name} — ${site.tagline}` : site.name);
+  const [params, setParams] = useSearchParams();
+  const { hash } = useLocation();
+  const rawPage = Number(params.get('page') ?? 1);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+  const activeTag = params.get('tag') ?? '';
 
   const modules = layout.homeModules.filter((m) => m.enabled);
-  // 只请求已启用模块真正需要的数据。
+  // 只请求已启用模块真正需要的数据；标签筛选需要标签名做标题，也一并加载。
   const wantsLatest = modules.some((m) => m.id === 'latest');
   const wantsFeatured = modules.some((m) => m.id === 'featured');
-  const wantsTags = modules.some((m) => m.id === 'tags');
+  const wantsTags = modules.some((m) => m.id === 'tags') || Boolean(activeTag);
 
-  const latest = useLatestFeed(wantsLatest, perPage);
+  const latest = useLatestFeed(wantsLatest, perPage, page, activeTag);
   const featured = useAsync(
     () =>
       wantsFeatured
@@ -358,6 +319,36 @@ export function HomePage() {
     [wantsFeatured],
   );
   const tags = useAsync(() => (wantsTags ? fetchTags() : Promise.resolve([])), [wantsTags]);
+
+  const tagInfo = tags.data?.find((t) => t.slug === activeTag);
+
+  // Match the server-rendered title for `/`; without this the article title
+  // from the previous route sticks around after navigating back home.
+  useDocumentTitle(
+    tagInfo
+      ? `标签：${tagInfo.name}`
+      : site.tagline
+        ? `${site.name} — ${site.tagline}`
+        : site.name,
+    tagInfo ? site.name : undefined,
+  );
+
+  // 从标签页 / 侧栏跳进来时带 `#latest`；SPA 切换不会自动滚到锚点，这里补一次。
+  useEffect(() => {
+    if (hash !== '#latest') return;
+    const timer = window.setTimeout(() => {
+      document.getElementById('latest')?.scrollIntoView({ block: 'start' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [hash, activeTag, page]);
+
+  const goToPage = (target: number) => {
+    const next = new URLSearchParams(params);
+    if (target <= 1) next.delete('page');
+    else next.set('page', String(target));
+    setParams(next, { replace: true });
+    document.getElementById('latest')?.scrollIntoView({ block: 'start' });
+  };
 
   const bleed = layout.hero.fullScreen || layout.hero.width === 'full';
   const heroOutside = bleed && modules.some((m) => m.id === 'hero');
@@ -391,39 +382,63 @@ export function HomePage() {
                   id="latest"
                   className="mb-12 scroll-mt-[calc(var(--eb-header-h,64px)+2.5rem)] sm:mb-16"
                 >
-                  <SectionHeading title="最新" href="/posts" linkLabel="全部文章" />
+                  <SectionHeading
+                    title={tagInfo ? `#${tagInfo.name}` : '最新'}
+                    right={
+                      activeTag ? (
+                        <Link
+                          to="/#latest"
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
+                        >
+                          <Icon name="close" size={12} />
+                          清除筛选
+                        </Link>
+                      ) : undefined
+                    }
+                  />
                   {latest.error && posts.length === 0 ? (
                     <ErrorState description={latest.error} onRetry={latest.reload} />
                   ) : latest.loading && posts.length === 0 ? (
                     <RowSkeleton count={Math.min(perPage, 5)} />
                   ) : posts.length > 0 ? (
                     <>
-                      <PostCollection posts={posts} lead />
-                      {/* 无限滚动哨兵：进入视口即加载下一页 */}
                       <div
-                        ref={latest.sentinelRef}
-                        className="mt-8 flex min-h-10 items-center justify-center text-sm text-faint"
+                        className={cn(
+                          'transition-opacity duration-200',
+                          latest.loading && 'opacity-60',
+                        )}
                       >
-                        {latest.loadingMore ? (
-                          <span className="inline-flex items-center gap-2">
-                            <Spinner className="size-4" />
-                            加载更多…
-                          </span>
-                        ) : latest.error ? (
+                        <PostCollection posts={posts} lead={page === 1} />
+                      </div>
+                      {latest.error && (
+                        <p className="mt-4 text-sm text-danger" role="status">
+                          {latest.error}
                           <button
                             type="button"
-                            onClick={latest.retry}
-                            className="text-brand hover:underline"
+                            onClick={latest.reload}
+                            className="ml-2 font-medium underline underline-offset-2"
                           >
-                            加载失败，点击重试
+                            重试
                           </button>
-                        ) : latest.hasMore ? null : (
-                          <span>已经到底了</span>
-                        )}
-                      </div>
+                        </p>
+                      )}
+                      <Pagination
+                        className="mt-8 sm:mt-10"
+                        page={latest.meta.page ?? page}
+                        totalPages={latest.meta.totalPages ?? 1}
+                        onChange={goToPage}
+                      />
                     </>
                   ) : (
-                    <EmptyState icon="fileText" title="还没有文章" description="发布第一篇文章后，它会出现在这里。" />
+                    <EmptyState
+                      icon="fileText"
+                      title={activeTag ? '没有匹配的文章' : '还没有文章'}
+                      description={
+                        activeTag
+                          ? `没有找到带有「${tagInfo?.name ?? activeTag}」标签的文章。`
+                          : '发布第一篇文章后，它会出现在这里。'
+                      }
+                    />
                   )}
                 </section>
               );
@@ -447,7 +462,7 @@ export function HomePage() {
                     {tags.data.map((tag) => (
                       <Link
                         key={tag.id}
-                        to={`/posts?tag=${encodeURIComponent(tag.slug)}`}
+                        to={`/?tag=${encodeURIComponent(tag.slug)}#latest`}
                         className="group inline-flex items-baseline gap-2 rounded-full border border-border/70 bg-surface px-4 py-2 text-sm no-underline transition-colors hover:border-brand/40 hover:bg-surface-2/60"
                       >
                         <span className="font-medium text-fg transition-colors group-hover:text-brand">
