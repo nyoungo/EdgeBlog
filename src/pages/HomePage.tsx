@@ -1,7 +1,7 @@
-import type { CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { HeaderSettings, HeroSettings, PostSummary } from '@shared/types';
-import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
+import { EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui/Feedback';
 import { Icon } from '../components/ui/icons';
 import { PostCollection } from '../components/blog/PostListItem';
 import { HeroBackgroundVideo } from '../components/blog/HeroBackgroundVideo';
@@ -10,7 +10,7 @@ import { api, qs } from '../lib/api';
 import { resolveHeroMedia } from '../lib/hero-media';
 import { fetchTags } from '../lib/resource';
 import { cn } from '../lib/utils';
-import { useAsync, useDocumentTitle, useMediaQuery, useScrolled } from '../hooks';
+import { useAsync, useDocumentTitle, useInfiniteScroll, useMediaQuery, useScrolled } from '../hooks';
 import { useSettings } from '../providers/SettingsProvider';
 
 type HeroStyle = CSSProperties & Record<`--${string}`, string>;
@@ -238,6 +238,75 @@ function RowSkeleton({ count = 5 }: { count?: number }) {
   );
 }
 
+/**
+ * 首页「最新」文章的无限滚动数据源。
+ *
+ * 首次拉第 1 页；滚动到哨兵处再按页追加。追加时按文章 id 去重——两次请求
+ * 之间可能有新文章发布，纯页码翻页会让上一篇落到第 2 页而重复出现。
+ */
+function useLatestFeed(enabled: boolean, perPage: number) {
+  const [posts, setPosts] = useState<PostSummary[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(enabled);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const busy = useRef(false);
+
+  const load = useCallback(
+    async (target: number, replace: boolean) => {
+      if (busy.current) return;
+      busy.current = true;
+      setError(null);
+      if (replace) setLoading(true);
+      else setLoadingMore(true);
+      try {
+        const res = await api.get<PostSummary[]>(
+          `/posts${qs({ page: target, perPage, sort: 'newest' })}`,
+        );
+        setTotalPages(res.meta?.totalPages ?? 1);
+        setPage(target);
+        setPosts((prev) => {
+          const next = replace ? res.data : [...prev, ...res.data];
+          const seen = new Set<number>();
+          return next.filter((post) => {
+            if (seen.has(post.id)) return false;
+            seen.add(post.id);
+            return true;
+          });
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '加载失败');
+      } finally {
+        busy.current = false;
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [perPage],
+  );
+
+  useEffect(() => {
+    if (!enabled) {
+      setPosts([]);
+      setLoading(false);
+      return;
+    }
+    void load(1, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, perPage, nonce]);
+
+  const hasMore = page < totalPages;
+  const loadMore = useCallback(() => {
+    if (hasMore) void load(page + 1, false);
+  }, [hasMore, page, load]);
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const sentinelRef = useInfiniteScroll(loadMore, enabled && hasMore, posts.length);
+
+  return { posts, loading, loadingMore, error, hasMore, reload, retry: loadMore, sentinelRef };
+}
+
 export function HomePage() {
   const { settings } = useSettings();
   const { site, layout } = settings;
@@ -253,13 +322,7 @@ export function HomePage() {
   const wantsFeatured = modules.some((m) => m.id === 'featured');
   const wantsTags = modules.some((m) => m.id === 'tags');
 
-  const latest = useAsync(
-    () =>
-      wantsLatest
-        ? api.get<PostSummary[]>(`/posts${qs({ perPage, sort: 'newest' })}`).then((r) => r.data)
-        : Promise.resolve([]),
-    [perPage, wantsLatest],
-  );
+  const latest = useLatestFeed(wantsLatest, perPage);
   const featured = useAsync(
     () =>
       wantsFeatured
@@ -294,19 +357,43 @@ export function HomePage() {
               );
 
             case 'latest': {
-              const posts = latest.data ?? [];
+              const posts = latest.posts;
               return (
                 <section
                   key="latest"
                   id="latest"
                   className="mb-12 scroll-mt-[calc(var(--eb-header-h,64px)+2.5rem)] sm:mb-16"
                 >
-                  {latest.error ? (
+                  {latest.error && posts.length === 0 ? (
                     <ErrorState description={latest.error} onRetry={latest.reload} />
-                  ) : latest.loading && !latest.data ? (
+                  ) : latest.loading && posts.length === 0 ? (
                     <RowSkeleton count={Math.min(perPage, 5)} />
                   ) : posts.length > 0 ? (
-                    <PostCollection posts={posts} lead />
+                    <>
+                      <PostCollection posts={posts} lead />
+                      {/* 无限滚动哨兵：进入视口即加载下一页 */}
+                      <div
+                        ref={latest.sentinelRef}
+                        className="mt-8 flex min-h-10 items-center justify-center text-sm text-faint"
+                      >
+                        {latest.loadingMore ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Spinner className="size-4" />
+                            加载更多…
+                          </span>
+                        ) : latest.error ? (
+                          <button
+                            type="button"
+                            onClick={latest.retry}
+                            className="text-brand hover:underline"
+                          >
+                            加载失败，点击重试
+                          </button>
+                        ) : latest.hasMore ? null : (
+                          <span>已经到底了</span>
+                        )}
+                      </div>
+                    </>
                   ) : (
                     <EmptyState icon="fileText" title="还没有文章" description="发布第一篇文章后，它会出现在这里。" />
                   )}

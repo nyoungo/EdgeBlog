@@ -112,7 +112,6 @@ export const DEFAULT_SETTINGS: PublicSettings = {
   },
   navigation: [
     { id: 'nav-home', label: '首页', href: '/', external: false, newTab: false },
-    { id: 'nav-posts', label: '文章', href: '/posts', external: false, newTab: false },
     { id: 'nav-columns', label: '专栏', href: '/columns', external: false, newTab: false },
     { id: 'nav-archive', label: '归档', href: '/archive', external: false, newTab: false },
     { id: 'nav-tags', label: '标签', href: '/tags', external: false, newTab: false },

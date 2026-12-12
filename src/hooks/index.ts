@@ -126,6 +126,33 @@ export function useScrolled(threshold = 400): boolean {
   return scrolled;
 }
 
+/**
+ * 无限滚动触发器：把返回的函数挂到哨兵元素的 `ref` 上，元素进入视口
+ * （含 600px 预取余量）时调用 `onReach`。
+ *
+ * `revision` 变化后会重新观察一次，避免「新内容还没把哨兵挤出视口」时
+ * 不再触发——内容不足一屏时能继续加载，直到填满屏幕或没有下一页。
+ */
+export function useInfiniteScroll(onReach: () => void, enabled: boolean, revision: unknown = null) {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  const onReachRef = useRef(onReach);
+  onReachRef.current = onReach;
+
+  useEffect(() => {
+    if (!enabled || !node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onReachRef.current();
+      },
+      { rootMargin: '600px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [enabled, node, revision]);
+
+  return setNode;
+}
+
 /** Dismiss a popover when clicking outside the referenced element. */
 export function useClickOutside<T extends HTMLElement>(onOutside: () => void, active: boolean) {
   const ref = useRef<T>(null);

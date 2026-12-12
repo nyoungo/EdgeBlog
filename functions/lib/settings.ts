@@ -49,6 +49,15 @@ export async function readSettingRows(env: Env): Promise<Record<string, unknown>
       // Ignore malformed rows rather than taking the whole site down.
     }
   }
+  // 兼容旧数据：默认导航里的「文章」页签已下线，文章改由首页底部无限加载。
+  // 只剔除与旧默认完全一致（id=nav-posts 且 href=/posts）的条目，其余自定义
+  // 导航保持原样；后台读取同一份数据，保存时也会一并去掉，无需手动删。
+  const nav = rows.navigation;
+  if (Array.isArray(nav)) {
+    rows.navigation = nav.filter(
+      (item) => !(isPlainObject(item) && item.id === 'nav-posts' && item.href === '/posts'),
+    );
+  }
   return rows;
 }
 
