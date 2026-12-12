@@ -82,26 +82,29 @@ mediaRoutes.get('/', async (c) => {
   const runList = async (sql: string | null) => {
     const usageCondition = usage && sql ? (usage === 'used' ? sql : `NOT ${sql}`) : null;
     const where = whereWith(usageCondition);
+    const listSql = `SELECT m.*${sql && stats === '1' ? `, CASE WHEN ${sql} THEN 1 ELSE 0 END AS in_use` : ''}
+           FROM media m ${where}
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT ? OFFSET ?`;
     const [totalRow, summary, rows] = await Promise.all([
       first<{ total: number }>(c.env, `SELECT COUNT(*) AS total FROM media m ${where}`, ...binds),
       sql && stats === '1' ? unusedMediaSummary(c.env, sql) : Promise.resolve(null),
-      all<MediaItem>(
-        c.env,
-        `SELECT m.*${sql && stats === '1' ? `, CASE WHEN ${sql} THEN 1 ELSE 0 END AS in_use` : ''}
-           FROM media m ${where}
-          ORDER BY m.created_at DESC, m.id DESC
-          LIMIT ? OFFSET ?`,
-        ...binds,
-        perPage,
-        (page - 1) * perPage,
-      ),
+      all<MediaItem>(c.env, listSql, ...binds, perPage, (page - 1) * perPage),
     ]);
-    return { total: totalRow?.total ?? 0, summary, rows };
+    const total = totalRow?.total ?? 0;
+    // 筛选后总数可能变小（比如从「全部」切到「视频」），沿用旧页码会越界并
+    // 返回空列表。这里把越界页码回落到最后一页，meta 也回报实际页号。
+    const effectivePage = Math.min(page, Math.max(1, Math.ceil(total / perPage)));
+    const items =
+      effectivePage === page
+        ? rows
+        : await all<MediaItem>(c.env, listSql, ...binds, perPage, (effectivePage - 1) * perPage);
+    return { total, summary, rows: items, page: effectivePage };
   };
 
   const respond = (result: Awaited<ReturnType<typeof runList>>, usageError?: string) =>
     ok(c, result.rows, {
-      page,
+      page: result.page,
       perPage,
       total: result.total,
       totalPages: Math.max(1, Math.ceil(result.total / perPage)),

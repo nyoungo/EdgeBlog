@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MediaItem } from '@shared/types';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -30,13 +30,28 @@ export function MediaPicker({
   const fileRef = useRef<HTMLInputElement>(null);
   const videoOnly = kind === 'video';
 
+  // 关闭弹窗时回到第一页：图片可能翻到十几页，切到「视频」后总数只剩一两页，
+  // 沿用旧页码会请求到空列表。切换 kind 时同样重置。
+  useEffect(() => {
+    if (!open) setPage(1);
+  }, [open]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [kind]);
+
   const { data, loading, reload } = useAsync(
-    () => api.get<MediaItem[]>(`/media${qs({ page, perPage: 18, kind })}`),
-    [page, kind],
+    () =>
+      open
+        ? api.get<MediaItem[]>(`/media${qs({ page, perPage: 18, kind })}`)
+        : Promise.resolve(null),
+    [page, kind, open],
   );
 
   const items = data?.data ?? [];
   const meta = data?.meta;
+  // 服务端会把越界页码回落到最后一页，分页按钮以它为准，避免和本地页码打架。
+  const currentPage = meta?.page ?? page;
 
   const onUpload = async (file: File) => {
     setUploading(true);
@@ -178,18 +193,18 @@ export function MediaPicker({
 
       {meta && meta.totalPages && meta.totalPages > 1 && (
         <div className="mt-4 flex items-center justify-center gap-3">
-          <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+          <Button variant="ghost" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
             <Icon name="chevronLeft" size={15} />
             上一页
           </Button>
           <span className="text-xs text-faint">
-            {meta.page} / {meta.totalPages}
+            {currentPage} / {meta.totalPages}
           </span>
           <Button
             variant="ghost"
             size="sm"
-            disabled={page >= meta.totalPages}
-            onClick={() => setPage((p) => p + 1)}
+            disabled={currentPage >= meta.totalPages}
+            onClick={() => setPage(currentPage + 1)}
           >
             下一页
             <Icon name="chevronRight" size={15} />
