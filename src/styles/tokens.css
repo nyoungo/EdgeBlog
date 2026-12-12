@@ -87,6 +87,7 @@
   --c-surface-2: 241 245 249;
   --c-border: 226 232 240;
   --c-fg: 15 23 42;
+  --c-fg-alpha: 1;
   --c-muted: 71 85 105;
   --c-faint: 100 116 139;
   --c-brand: 32 89 232;
@@ -188,11 +189,15 @@
 [data-mode='dark'] {
   color-scheme: dark;
 
-  --c-danger: 248 113 113;
-  --c-success: 74 222 128;
-  --c-warning: 251 191 36;
+  /* 夜间目标是不刺眼，而不是「纯黑 + 纯白」：背景抬到深灰，正文用 92% 的
+     柔和白（由 tailwind 的 fg token 读取），整体对比度降下来。 */
+  --c-fg-alpha: 0.92;
 
-  --glass-tint: 15 19 27;
+  --c-danger: 242 139 139;
+  --c-success: 106 200 132;
+  --c-warning: 235 190 100;
+
+  --glass-tint: 34 38 45;
   --glass-bar-alpha: 0.6;
   --glass-panel-alpha: 0.86;
   --glass-chip-alpha: 0.42;
@@ -208,75 +213,75 @@
 /* ---- presets · dark ------------------------------------------------------ */
 
 [data-theme='ink'][data-mode='dark'] {
-  --c-bg: 8 11 18;
-  --c-surface: 15 19 27;
-  --c-surface-2: 22 27 37;
-  --c-border: 36 43 56;
-  --c-fg: 236 241 248;
-  --c-muted: 150 163 182;
-  --c-faint: 120 134 154;
-  --c-brand: 92 158 255;
-  --c-brand-fg: 8 11 18;
+  --c-bg: 30 33 39;
+  --c-surface: 37 41 48;
+  --c-surface-2: 45 50 58;
+  --c-border: 60 67 77;
+  --c-fg: 214 220 229;
+  --c-muted: 152 162 176;
+  --c-faint: 122 132 146;
+  --c-brand: 112 166 250;
+  --c-brand-fg: 15 18 24;
 }
 
 [data-theme='midnight'][data-mode='dark'] {
-  --c-bg: 17 20 24;
-  --c-surface: 23 27 33;
-  --c-surface-2: 30 35 42;
-  --c-border: 44 51 60;
-  --c-fg: 232 236 241;
-  --c-muted: 154 163 176;
-  --c-faint: 120 129 142;
-  --c-brand: 203 213 225;
-  --c-brand-fg: 17 24 39;
+  --c-bg: 32 34 38;
+  --c-surface: 39 42 47;
+  --c-surface-2: 47 51 57;
+  --c-border: 63 68 76;
+  --c-fg: 209 213 219;
+  --c-muted: 156 163 174;
+  --c-faint: 126 134 146;
+  --c-brand: 190 202 218;
+  --c-brand-fg: 20 24 30;
 }
 
 [data-theme='solar'][data-mode='dark'] {
-  --c-bg: 20 19 17;
-  --c-surface: 26 25 22;
-  --c-surface-2: 34 32 28;
-  --c-border: 51 48 42;
-  --c-fg: 238 235 229;
-  --c-muted: 172 166 154;
-  --c-faint: 133 128 117;
-  --c-brand: 245 180 80;
-  --c-brand-fg: 20 19 17;
+  --c-bg: 34 32 29;
+  --c-surface: 41 39 35;
+  --c-surface-2: 50 47 42;
+  --c-border: 66 62 56;
+  --c-fg: 218 212 203;
+  --c-muted: 170 163 151;
+  --c-faint: 138 131 119;
+  --c-brand: 228 177 96;
+  --c-brand-fg: 24 20 14;
 }
 
 [data-theme='seasaltt'][data-mode='dark'] {
-  --c-bg: 13 20 19;
-  --c-surface: 18 27 26;
-  --c-surface-2: 24 35 33;
-  --c-border: 38 54 51;
-  --c-fg: 226 238 234;
-  --c-muted: 146 172 165;
-  --c-faint: 112 137 131;
-  --c-brand: 94 234 212;
-  --c-brand-fg: 13 20 19;
+  --c-bg: 27 35 34;
+  --c-surface: 34 44 42;
+  --c-surface-2: 42 55 52;
+  --c-border: 56 72 68;
+  --c-fg: 206 221 216;
+  --c-muted: 150 172 165;
+  --c-faint: 122 142 136;
+  --c-brand: 110 206 190;
+  --c-brand-fg: 13 24 22;
 }
 
 [data-theme='forest'][data-mode='dark'] {
-  --c-bg: 16 19 16;
-  --c-surface: 21 26 21;
-  --c-surface-2: 28 34 27;
-  --c-border: 43 53 41;
-  --c-fg: 231 238 229;
+  --c-bg: 29 34 28;
+  --c-surface: 36 42 35;
+  --c-surface-2: 44 52 42;
+  --c-border: 58 70 55;
+  --c-fg: 211 221 208;
   --c-muted: 156 172 150;
-  --c-faint: 122 138 117;
-  --c-brand: 138 208 155;
-  --c-brand-fg: 16 19 16;
+  --c-faint: 126 142 121;
+  --c-brand: 132 192 148;
+  --c-brand-fg: 16 24 16;
 }
 
 [data-theme='cyber'][data-mode='dark'] {
-  --c-bg: 18 17 22;
-  --c-surface: 24 22 29;
-  --c-surface-2: 32 29 38;
-  --c-border: 48 44 57;
-  --c-fg: 235 232 242;
-  --c-muted: 162 156 180;
-  --c-faint: 128 122 145;
-  --c-brand: 185 166 235;
-  --c-brand-fg: 18 17 22;
+  --c-bg: 31 29 36;
+  --c-surface: 38 36 45;
+  --c-surface-2: 47 44 55;
+  --c-border: 62 58 72;
+  --c-fg: 214 210 223;
+  --c-muted: 162 156 178;
+  --c-faint: 132 126 148;
+  --c-brand: 172 154 220;
+  --c-brand-fg: 20 18 26;
 }
 
 /* Smooth cross-fade when switching themes via the View Transitions API. */

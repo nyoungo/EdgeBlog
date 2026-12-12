@@ -552,6 +552,7 @@
     --c-border: 168 168 160;
   }
   [data-mode='dark'] {
+    --c-fg-alpha: 1;
     --c-muted: 206 212 207;
     --c-faint: 174 180 175;
     --c-border: 92 98 102;
