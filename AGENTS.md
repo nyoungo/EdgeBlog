@@ -837,6 +837,25 @@ muted 混 20%、faint 混 30%，口径是 **faint 对 surface ≥4.5、muted 对
 玻璃只留给 `surfaceClass(blur, true)`（压在图片上的 `overlay` 卡）。后台文案也改成了
 「卡面通透度」。卡面圆角统一 `rounded-2xl`，别再混 `rounded-xl`。
 
+### 文章卡片只维护一套解剖，摘要开关要同步四处
+
+五种风格（`grid` / `magazine` / `minimal` / `overlay` / `compact`）共用
+`src/components/blog/PostCard.tsx` 里的 `CARD_SIZE`：内边距、间距、标题字号、摘要行数、
+封面比例、缩略图尺寸、元信息字号。新增字段时五种风格一起改，不要各自长一套。
+
+解剖顺序固定为「封面 → 标签（置顶/专栏/标签）→ 标题 → 摘要 → 底部元信息」：
+
+- 元信息只放日期 / 阅读时长 / 浏览量；专栏与标签上移到标题上方，否则 267px 宽的
+  三列卡片里 footer 会被挤成两三行；
+- 摘要显示由 `layout.showExcerpt` 控制，读取一律 `!== false`（老设置没有该字段时
+  仍显示摘要）。加字段必须同时改四处，缺一处会被静默丢弃：`shared/types.ts` 的
+  `LayoutSettings`、`shared/settings-defaults.ts` 的默认值、
+  `functions/api/settings-schemas.ts` 的 `layoutSchema`、
+  `src/pages/admin/appearance/registry.tsx` 的 defaults（否则「恢复默认」删不掉它）；
+- 杂志风格的 `LeadCard` / `RowCard` 也走同一份 `PostMeta` 与摘要口径，不要另写一遍；
+- hover 不做整体上浮，靠边框转主色 + 封面 1.04 推近 + 箭头滑动；`backdrop-filter`
+  只在 overlay 卡上开（静态卡背后是页面底色，见上一节）。
+
 ### `cn()` 必须做冲突消解，否则「组件默认值 + 调用方覆盖」会随机失效
 
 `cn()` 若只用 `clsx` 拼接，`'max-w-md'` 与调用方的 `'max-w-3xl'` 会同时保留，谁生效

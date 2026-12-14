@@ -576,6 +576,8 @@ export interface LayoutSettings {
   cardSize: CardSize;
   /** Frosted-glass blur applied to card surfaces. */
   cardBlur: CardBlur;
+  /** 列表卡片是否显示摘要；关闭后只保留标题与日期/阅读时长。 */
+  showExcerpt: boolean;
   postsPerPage: number;
   hero: HeroSettings;
   header: HeaderSettings;

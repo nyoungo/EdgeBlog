@@ -79,6 +79,7 @@ export const DEFAULT_SETTINGS: PublicSettings = {
     cardStyle: 'magazine',
     cardSize: 'md',
     cardBlur: 'none',
+    showExcerpt: true,
     postsPerPage: 9,
     hero: {
       width: 'contained',

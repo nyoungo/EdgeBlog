@@ -98,6 +98,7 @@ export const layoutSchema = z
     cardStyle: z.enum(['magazine', 'minimal', 'grid', 'overlay', 'compact']),
     cardSize: z.enum(['sm', 'md', 'lg']),
     cardBlur: z.enum(['none', 'sm', 'md', 'lg']),
+    showExcerpt: z.boolean(),
     postsPerPage: z.number().int().min(1).max(50),
     hero: heroSchema,
     header: headerSchema,

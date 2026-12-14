@@ -408,6 +408,12 @@ export function HomeTab() {
             ]}
           />
         </Row>
+        <Row label="显示摘要" description="关闭后卡片只保留封面、标题与日期/阅读时长">
+          <Switch
+            checked={layout.showExcerpt !== false}
+            onChange={(showExcerpt) => setLayout({ showExcerpt })}
+          />
+        </Row>
       </Section>
 
       <Section title="侧边栏卡片" description="首页右侧边栏的每张卡片" icon="columns">

@@ -56,6 +56,7 @@ export const TAB_DEFS: TabDef[] = [
       { ns: 'layout', path: ['cardStyle'] },
       { ns: 'layout', path: ['cardSize'] },
       { ns: 'layout', path: ['cardBlur'] },
+      { ns: 'layout', path: ['showExcerpt'] },
       { ns: 'layout', path: ['sidebar'] },
       { ns: 'layout', path: ['postsPerPage'] },
     ],
