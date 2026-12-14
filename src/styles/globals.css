@@ -420,40 +420,13 @@
   }
 
   /* ---- hero scrims ------------------------------------------------------ */
-  /*
-   * 两层分开：
-   *   ::before  后台设置的压暗层（overlayLight / overlayDark，可以为 0）
-   *   ::after   素材上的可读性渐变，与设置无关，只补足到目标强度
-   * 这样即使 overlay 设成 0，白字压在视频上也仍然读得清；也不会和
-   * 已经调高的 overlay 叠成一片黑（JS 只补差值）。
-   */
+  /* 压暗层只跟随后台的 overlayLight / overlayDark，不额外叠加任何固定渐变。 */
   .eb-hero-scrim {
     z-index: 3;
-    --veil-a: var(--eb-veil-light, 0);
-  }
-  [data-mode='dark'] .eb-hero-scrim {
-    --veil-a: var(--eb-veil-dark, 0);
-  }
-  .eb-hero-scrim::before,
-  .eb-hero-scrim::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-  }
-  .eb-hero-scrim::before {
     background: rgb(var(--c-bg) / var(--eb-hero-ol-light, 0));
   }
-  [data-mode='dark'] .eb-hero-scrim::before {
+  [data-mode='dark'] .eb-hero-scrim {
     background: rgb(var(--c-bg) / var(--eb-hero-ol-dark, 0));
-  }
-  .eb-hero-scrim::after {
-    background: linear-gradient(
-      to bottom,
-      rgb(0 0 0 / calc(var(--veil-a) * 1.15)) 0%,
-      rgb(0 0 0 / calc(var(--veil-a) * 1)) 40%,
-      rgb(0 0 0 / calc(var(--veil-a) * 1.05)) 70%,
-      rgb(0 0 0 / calc(var(--veil-a) * 1.7)) 100%
-    );
   }
 
   /* 压在图片/视频上的文字与图标。 */

@@ -8,7 +8,6 @@ import { PostCollection } from '../components/blog/PostListItem';
 import { HeroBackgroundVideo } from '../components/blog/HeroBackgroundVideo';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
 import { api, qs } from '../lib/api';
-import { hexToRgb, relativeLuminance } from '../lib/color';
 import { resolveHeroMedia } from '../lib/hero-media';
 import { fetchTags } from '../lib/resource';
 import { cn } from '../lib/utils';
@@ -16,13 +15,6 @@ import { useAsync, useDocumentTitle, useMediaQuery, useScrolled } from '../hooks
 import { useSettings } from '../providers/SettingsProvider';
 
 type HeroStyle = CSSProperties & Record<`--${string}`, string>;
-
-/**
- * 素材上的目标压暗强度。实测：7 秒循环视频里最亮帧的标题区域中位对比度
- * 2.5:1、最亮 10% 区域 1.3:1；叠到 0.36 左右后中位可到 ~5.5:1、最亮区域
- * ~3.3:1（够大字 AA）。overlay 自己已经到这个值时不叠加。
- */
-const VEIL_TARGET = 0.36;
 
 /** 章节标题：品牌色圆点 + 标题，右侧“全部”胶囊链接。 */
 function SectionHeading({
@@ -95,19 +87,6 @@ function HomeHero({
 
   const fixedHeight = hero.height.trim() || '480px';
   const onMedia = Boolean(media.image || media.video);
-  /**
-   * 压在图片/视频上的文字是否需要兜底压暗。
-   *
-   * 后台的 overlay 只是「额外」压暗层，默认可以设成 0；但浅色文字直接落在
-   * 素材上时，亮帧/亮区的对比度会掉到 2.5:1 左右（实测 7 秒循环视频最亮
-   * 10% 区域只有 1.3:1）。所以只要有素材、文字又是浅色，就固定叠一层渐变。
-   */
-  const heroText = hero.textColor?.trim() ? hexToRgb(hero.textColor) : null;
-  const lightText = !heroText || relativeLuminance(heroText) > 0.35;
-  const needsVeil =
-    onMedia &&
-    lightText &&
-    (hero.overlayLight < VEIL_TARGET || hero.overlayDark < VEIL_TARGET);
 
   const style: HeroStyle = {
     '--eb-hero-h': fixedHeight,
@@ -115,9 +94,6 @@ function HomeHero({
     '--eb-hero-h-sm': fixedHeight === '480px' ? '320px' : fixedHeight,
     '--eb-hero-ol-light': String(hero.overlayLight),
     '--eb-hero-ol-dark': String(hero.overlayDark),
-    // 素材可读性渐变只补差：overlay 已经够暗时是 0，不会叠成死黑。
-    '--eb-veil-light': String(needsVeil ? Math.max(0, VEIL_TARGET - hero.overlayLight).toFixed(2) : 0),
-    '--eb-veil-dark': String(needsVeil ? Math.max(0, VEIL_TARGET - hero.overlayDark).toFixed(2) : 0),
   };
 
   if (media.image) {
@@ -174,15 +150,9 @@ function HomeHero({
         />
       )}
 
-      {/* overlay 由后台设置决定；素材上还有一层与设置无关的可读性渐变（见 needsVeil）。 */}
-      {(needsVeil || hero.overlayLight > 0 || hero.overlayDark > 0) && (
-        <div
-          className={cn(
-            'eb-hero-scrim pointer-events-none absolute inset-0',
-            needsVeil && 'eb-hero-scrim-veil',
-          )}
-          aria-hidden="true"
-        />
+      {/* 遮罩完全由后台设置决定：设为 0 时不再叠加任何固定压暗层。 */}
+      {(hero.overlayLight > 0 || hero.overlayDark > 0) && (
+        <div className="eb-hero-scrim pointer-events-none absolute inset-0" aria-hidden="true" />
       )}
 
       <div

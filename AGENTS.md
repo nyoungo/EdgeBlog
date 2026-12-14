@@ -786,23 +786,20 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
 三类组件分别在 `src/components/admin/PageChrome.tsx`、
 `src/components/layout/PageIntro.tsx`。新增页面前先看现有页面怎么用，而不是复制旧页面。
 
-### hero 的白字不能只靠后台的 `overlay` 遮罩
+### hero 不加自动压暗层：遮罩只由后台 `overlay` 决定
 
-`overlayLight` / `overlayDark` 是可配置项，默认值可以是 **0**。但首页 hero 的标题是
-72px 白色、副标题 18px 白色、胶囊 12px 白色，素材又常常是自动循环的视频：实测 7.2 秒
-视频里标题区域的白字对比度中位只有 **2.5:1**、最亮 10% 区域 **1.3:1**，每一帧都有
-八九成区域不到 AA。只调一张图片解决不了这个问题，因为换帧就变。
+`overlayLight` / `overlayDark` 是后台可配置项，默认值可以是 **0**，首页 hero 的标题、
+副标题、胶囊都是白字。实测 7.2 秒循环视频里标题区域的白字对比度中位只有 **2.5:1**、
+最亮 10% 区域 **1.3:1**，每一帧都有八九成区域不到 AA。
 
-所以 `.eb-hero-scrim` 拆成两层（`src/styles/globals.css`）：
+曾经试过在 `.eb-hero-scrim` 上再叠一层与设置无关的可读性渐变（按 `0.36 - overlay`
+只补差值），上线前被**明确要求去掉**：hero 要保留素材原本的画面，压暗完全交给后台
+设置。所以现在**只有一层** `rgb(var(--c-bg) / var(--eb-hero-ol-*))`，值为 0 时就是
+不加遮罩。
 
-- `::before` 是后台设置的压暗层，值为 0 时就是不加；
-- `::after` 是**与设置无关**的可读性渐变，强度取 `--eb-veil-light` / `--eb-veil-dark`，
-  由 `HomePage` 按 `VEIL_TARGET(0.36) - overlay` 现算，**只补差值**，所以后台自己
-  调高 overlay 时不会叠成一片黑；
-- 只有「有素材 + 文字是浅色」时才启用（深色文字在浅色图片上不需要压暗，
-  `hexToRgb` + `relativeLuminance` 判一下即可）。
-
-另外 hero 胶囊用 `bg-black/30`，不要用 `bg-white/10`——白色底在亮画面上等于没有底。
+不要因为「白字读不清」再把自动渐变加回来——要压暗就在后台把 overlay 调高，或在
+hero 上换成深色素材。留着的两处小改动都是胶囊自身的可读性，不是遮罩：胶囊底色
+`bg-black/30`（原来 `bg-white/10`，在亮画面上等于没有底）、副标题 `text-white/95`。
 
 ### 深色模式的中性色阶不能照搬浅色的混合比例
 
