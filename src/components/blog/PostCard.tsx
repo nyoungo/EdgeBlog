@@ -20,6 +20,8 @@ export const CARD_SIZE: Record<
     title: string;
     excerpt: string;
     cover: string;
+    /** 浮层卡的最小高度：封面是绝对定位铺满，卡面高度靠它撑起来。 */
+    overlayMin: string;
     thumb: string;
     meta: string;
   }
@@ -30,6 +32,7 @@ export const CARD_SIZE: Record<
     title: 'text-[15px] leading-snug',
     excerpt: 'line-clamp-2 text-xs',
     cover: 'aspect-[3/2]',
+    overlayMin: 'min-h-[14rem]',
     thumb: 'h-12 w-16',
     meta: 'text-[11px]',
   },
@@ -39,6 +42,7 @@ export const CARD_SIZE: Record<
     title: 'text-base leading-snug sm:text-[17px]',
     excerpt: 'line-clamp-2 text-[13px]',
     cover: 'aspect-[16/9]',
+    overlayMin: 'min-h-[16rem]',
     thumb: 'h-14 w-20',
     meta: 'text-[11px] sm:text-xs',
   },
@@ -48,6 +52,7 @@ export const CARD_SIZE: Record<
     title: 'text-lg leading-snug sm:text-xl',
     excerpt: 'line-clamp-3 text-sm',
     cover: 'aspect-[16/9]',
+    overlayMin: 'min-h-[18rem]',
     thumb: 'h-16 w-24',
     meta: 'text-xs',
   },
@@ -422,16 +427,18 @@ export function PostCard({
         viewTransition={vt}
         className={cn(
           'group relative flex h-full flex-col overflow-hidden rounded-2xl no-underline transition-colors hover:border-brand/40',
+          s.overlayMin,
           surfaceClass(blur, true),
         )}
       >
+        {/* 封面绝对定位铺满整张卡：同排卡片被撑高时，文字背后仍然是照片而不是空条。 */}
         <Cover
           url={post.cover_url}
           title={post.title}
           alt=""
-          className={cn('w-full', s.cover, COVER_ZOOM)}
+          className={cn('absolute inset-0 h-full w-full', COVER_ZOOM)}
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         {post.pinned === 1 && <PinnedBadge overlay />}
         <div className={cn('relative mt-auto w-full', s.pad)}>
           <CardLabels post={post} size={settings.layout.cardSize} onMedia showPinned={false} />

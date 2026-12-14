@@ -853,6 +853,9 @@ muted 混 20%、faint 混 30%，口径是 **faint 对 surface ≥4.5、muted 对
   `functions/api/settings-schemas.ts` 的 `layoutSchema`、
   `src/pages/admin/appearance/registry.tsx` 的 defaults（否则「恢复默认」删不掉它）；
 - 杂志风格的 `LeadCard` / `RowCard` 也走同一份 `PostMeta` 与摘要口径，不要另写一遍；
+- 浮层卡的封面必须 `absolute inset-0 h-full w-full object-cover` 铺满整张卡，卡片高度靠
+  `overlayMin` 撑。别用 `aspect-*` 给封面定高：同排卡片被撑高时，封面只占上半截，
+  文字会落在一条没有画面的深色空槽上；
 - hover 不做整体上浮，靠边框转主色 + 封面 1.04 推近 + 箭头滑动；`backdrop-filter`
   只在 overlay 卡上开（静态卡背后是页面底色，见上一节）。
 
