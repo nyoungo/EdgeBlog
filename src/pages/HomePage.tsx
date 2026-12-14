@@ -129,7 +129,11 @@ function HomeHero({
       data-hero=""
       className={cn(
         'relative isolate flex flex-col overflow-hidden',
-        full ? 'w-full' : 'w-full rounded-2xl border border-border/50 shadow-card',
+        full ? 'w-full' : 'w-full rounded-2xl shadow-card',
+        // 有视频/封面图时不画边框：1px 边框 + overflow-hidden 会把 `absolute
+        // inset-0` 的媒体层裁进 padding box，视频左右各露出 1px 的边（边框色/
+        // 底色），看起来就像背景图和视频没对齐。边框只留给没有媒体的纸面 hero。
+        !full && !onMedia && 'border border-border/50',
         !full && hero.width === 'narrow' && 'mx-auto max-w-3xl',
         mode === 'full' && 'eb-hero-full',
         mode === 'fixed' && 'eb-hero-fixed',

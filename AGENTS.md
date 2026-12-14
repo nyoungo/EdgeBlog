@@ -801,6 +801,17 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
 hero 上换成深色素材。留着的两处小改动都是胶囊自身的可读性，不是遮罩：胶囊底色
 `bg-black/30`（原来 `bg-white/10`，在亮画面上等于没有底）、副标题 `text-white/95`。
 
+### hero 有视频/封面图时不要画边框：1px 会被裁成媒体外的缝
+
+`border` + `overflow-hidden` 下，`absolute inset-0` 的媒体层是相对 **padding box**
+定位、又被裁在 padding box 上的，于是 1px 边框把视频挤小一圈：实测 section
+`848×333.44 @ (124,121)`、video `846×331.44 @ (125,122)`，左右各 1px 露出底色/边框色，
+看起来就像视频和背景图没像素级对齐。去掉边框后两者完全重合（`848×331.44 @ (124,121)`）。
+
+所以 `HomeHero` 只在**没有媒体**（纸面 / 纯渐变）时保留 `border border-border/50`，
+有视频或封面图时交给图片自己当边缘。改完核对办法：`getBoundingClientRect()` 对比
+hero `section` 与 `video` 的 `x/y/width/height`，四个值都要一致。
+
 ### 深色模式的中性色阶不能照搬浅色的混合比例
 
 `applyTheme()` 在自定义背景时会现算 surface / border / muted / faint。原来两边共用
