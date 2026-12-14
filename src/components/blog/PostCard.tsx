@@ -601,6 +601,9 @@ export function PostCard({
         <h3
           className={cn(
             'text-wrap font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
+            // 标题至少占两行：一行的标题和两行的标题不会让卡片高度差出一行。
+            // `leading-snug` = 1.375，两行就是 2.75em（随字号自适应）。
+            'min-h-[2.75em]',
             s.title,
           )}
         >
