@@ -16,9 +16,9 @@ export function AboutPage() {
         label="关于"
         title={about.title}
         meta={about.updatedAt ? <>最后更新 {formatDate(about.updatedAt, settings.site.locale)}</> : undefined}
-        className="mx-auto max-w-content mb-0 sm:mb-0"
+        className="mx-auto max-w-reading mb-0 sm:mb-0"
       />
-      <div className="mx-auto mt-8 max-w-content sm:mt-10">
+      <div className="mx-auto mt-8 max-w-reading sm:mt-10">
         <Prose markdown={about.contentMd} />
       </div>
     </div>

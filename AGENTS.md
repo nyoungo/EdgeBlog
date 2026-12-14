@@ -786,6 +786,60 @@ SQLite 不支持 `ALTER TABLE ... ALTER COLUMN`,要改 `CHECK`(例如给
 三类组件分别在 `src/components/admin/PageChrome.tsx`、
 `src/components/layout/PageIntro.tsx`。新增页面前先看现有页面怎么用，而不是复制旧页面。
 
+### hero 的白字不能只靠后台的 `overlay` 遮罩
+
+`overlayLight` / `overlayDark` 是可配置项，默认值可以是 **0**。但首页 hero 的标题是
+72px 白色、副标题 18px 白色、胶囊 12px 白色，素材又常常是自动循环的视频：实测 7.2 秒
+视频里标题区域的白字对比度中位只有 **2.5:1**、最亮 10% 区域 **1.3:1**，每一帧都有
+八九成区域不到 AA。只调一张图片解决不了这个问题，因为换帧就变。
+
+所以 `.eb-hero-scrim` 拆成两层（`src/styles/globals.css`）：
+
+- `::before` 是后台设置的压暗层，值为 0 时就是不加；
+- `::after` 是**与设置无关**的可读性渐变，强度取 `--eb-veil-light` / `--eb-veil-dark`，
+  由 `HomePage` 按 `VEIL_TARGET(0.36) - overlay` 现算，**只补差值**，所以后台自己
+  调高 overlay 时不会叠成一片黑；
+- 只有「有素材 + 文字是浅色」时才启用（深色文字在浅色图片上不需要压暗，
+  `hexToRgb` + `relativeLuminance` 判一下即可）。
+
+另外 hero 胶囊用 `bg-black/30`，不要用 `bg-white/10`——白色底在亮画面上等于没有底。
+
+### 深色模式的中性色阶不能照搬浅色的混合比例
+
+`applyTheme()` 在自定义背景时会现算 surface / border / muted / faint。原来两边共用
+一套比例（surface 提 6%、faint 混 55%），在浅色下没问题，但深底本身就很亮：
+`#303030` 派生出的 faint 落在卡片上只有 **2.68:1**，border 对底色 **1.66:1**，
+卡片与页面的亮度差只有 0.016，整页层级塌掉。
+
+现在深色分支单独一套（`bgIsDark`）：surface +5%、surface-2 +9%、border +24%、
+muted 混 20%、faint 混 30%，口径是 **faint 对 surface ≥4.5、muted 对 surface ≥6**。
+`tokens.css` 里六套预设的 dark 值也要跟着改（它们是静态值，不会被 `applyTheme` 覆盖）。
+改完实测 `#303030` 下 faint 5.53/4.77、muted 6.85/5.90、border 2.16。
+
+### 正文测量宽度只有一个口径：`--reading-measure`
+
+`--max-width` 是版心宽度（live 是 `100%`），拿它当正文宽度会让 `/about` 的 prose
+拉到 1152px ≈ 68 个汉字/行，而文章页是 864px ≈ 50 字/行，同一站点两种阅读节奏。
+
+现在统一走 `--reading-measure: 44rem`（704px，17px 下约 41 字）：
+
+- 正文容器用 `max-w-reading`（`tailwind.config.ts` 的 `reading` 映射到该变量，
+  **不要再用 `68ch`**——ch 随字体漂，中文口径对不上）；
+- 文章页「目录 + 正文」用 `.article-layout`，宽度由
+  `15rem + 3rem + --reading-measure` 推导，别写 `max-w-6xl` 之类整数；
+- `.container-reading` 已删除：它在 `@layer utilities` 里且没人用，Tailwind 会把
+  未引用的自定义 utility 一起裁掉，留着只会误导。
+
+### 静态卡片不要开 `backdrop-filter`
+
+`surfaceClass(blur)` 原来按 `cardBlur` 给每张卡加 `backdrop-blur-xl backdrop-saturate-150`
++ `bg-surface/70`。卡片背后是页面底色，没有内容会经过，模糊既看不出效果，又把卡面
+洗成灰色（与实底的侧栏卡并排时尤其明显），还要为每张卡各做一次 24px 模糊。
+
+现在 `cardBlur` 在静态卡上只表示「通透度」（`bg-surface` → `bg-surface/85`），真正的
+玻璃只留给 `surfaceClass(blur, true)`（压在图片上的 `overlay` 卡）。后台文案也改成了
+「卡面通透度」。卡面圆角统一 `rounded-2xl`，别再混 `rounded-xl`。
+
 ### `cn()` 必须做冲突消解，否则「组件默认值 + 调用方覆盖」会随机失效
 
 `cn()` 若只用 `clsx` 拼接，`'max-w-md'` 与调用方的 `'max-w-3xl'` 会同时保留，谁生效

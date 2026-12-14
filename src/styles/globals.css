@@ -420,12 +420,40 @@
   }
 
   /* ---- hero scrims ------------------------------------------------------ */
+  /*
+   * 两层分开：
+   *   ::before  后台设置的压暗层（overlayLight / overlayDark，可以为 0）
+   *   ::after   素材上的可读性渐变，与设置无关，只补足到目标强度
+   * 这样即使 overlay 设成 0，白字压在视频上也仍然读得清；也不会和
+   * 已经调高的 overlay 叠成一片黑（JS 只补差值）。
+   */
   .eb-hero-scrim {
     z-index: 3;
-    background: rgb(var(--c-bg) / var(--eb-hero-ol-light, 0));
+    --veil-a: var(--eb-veil-light, 0);
   }
   [data-mode='dark'] .eb-hero-scrim {
+    --veil-a: var(--eb-veil-dark, 0);
+  }
+  .eb-hero-scrim::before,
+  .eb-hero-scrim::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .eb-hero-scrim::before {
+    background: rgb(var(--c-bg) / var(--eb-hero-ol-light, 0));
+  }
+  [data-mode='dark'] .eb-hero-scrim::before {
     background: rgb(var(--c-bg) / var(--eb-hero-ol-dark, 0));
+  }
+  .eb-hero-scrim::after {
+    background: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / calc(var(--veil-a) * 1.15)) 0%,
+      rgb(0 0 0 / calc(var(--veil-a) * 1)) 40%,
+      rgb(0 0 0 / calc(var(--veil-a) * 1.05)) 70%,
+      rgb(0 0 0 / calc(var(--veil-a) * 1.7)) 100%
+    );
   }
 
   /* 压在图片/视频上的文字与图标。 */
@@ -452,9 +480,11 @@
     padding-left: max(var(--gutter), env(safe-area-inset-left));
     padding-right: max(var(--gutter), env(safe-area-inset-right));
   }
-  .container-reading {
-    width: 100%;
-    max-width: var(--max-width);
+  /* 正文 + 目录：容器宽度由「目录栏 + 间距 + 正文测量宽度」推导，
+     不要用 max-w-6xl 之类的整数，否则正文会被拉宽或留白不对称。
+     窄屏只有一个栏位，子元素自己的 max-w-reading 已经负责收口。 */
+  .article-layout {
+    max-width: calc(15rem + 3rem + var(--reading-measure));
     margin-inline: auto;
   }
   .eb-display {

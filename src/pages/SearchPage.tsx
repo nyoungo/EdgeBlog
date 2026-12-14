@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import type { PostSummary } from '@shared/types';
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Feedback';
 import { Icon } from '../components/ui/icons';
@@ -8,6 +8,7 @@ import { PostCollection } from '../components/blog/PostListItem';
 import { PageWithSidebar } from '../components/layout/PageWithSidebar';
 import { PageIntro } from '../components/layout/PageIntro';
 import { api, qs } from '../lib/api';
+import { fetchTags } from '../lib/resource';
 import { useAsync, useDebounced, useDocumentTitle } from '../hooks';
 import { useSettings } from '../providers/SettingsProvider';
 
@@ -108,6 +109,20 @@ export function SearchPage() {
     return data;
   }, [noResults]);
 
+  /*
+   * 首次进入（没有关键词、也没有搜索历史）时不能只留一个空输入框：
+   * 用「热门标签 + 最新文章」把这一屏填起来，和空结果页的处理保持一致。
+   */
+  const idle = !query && recent.length === 0;
+  const explore = useAsync(async () => {
+    if (!idle) return null;
+    const [tagList, postsRes] = await Promise.all([
+      fetchTags(),
+      api.get<PostSummary[]>(`/posts${qs({ perPage: 4, sort: 'newest' })}`),
+    ]);
+    return { tags: tagList.slice(0, 14), posts: postsRes.data };
+  }, [idle]);
+
   const goPage = (p: number) => {
     const next = new URLSearchParams(params);
     if (p <= 1) next.delete('page');
@@ -149,15 +164,13 @@ export function SearchPage() {
 
       {!query ? (
         <div>
-          {recent.length === 0 ? (
-            <p className="text-sm text-muted">输入关键词开始搜索。</p>
-          ) : (
+          {recent.length > 0 ? (
             <>
               <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-fg">
                 <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />
                 最近搜索
               </h2>
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2">
                 {recent.map((term) => (
                   <button
                     key={term}
@@ -170,6 +183,38 @@ export function SearchPage() {
                 ))}
               </div>
             </>
+          ) : (
+            <div className="space-y-10">
+              {explore.data && explore.data.tags.length > 0 && (
+                <section>
+                  <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-fg">
+                    <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />
+                    热门标签
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    {explore.data.tags.map((tag) => (
+                      <Link
+                        key={tag.id}
+                        to={`/?tag=${encodeURIComponent(tag.slug)}#latest`}
+                        className="rounded-full border border-border/70 bg-surface px-3.5 py-1.5 text-sm text-muted no-underline transition-colors hover:border-brand/40 hover:text-fg"
+                      >
+                        {tag.name}
+                        <span className="ml-1.5 text-[11px] tabular-nums text-faint">{tag.post_count}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {explore.data && explore.data.posts.length > 0 && (
+                <section>
+                  <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-fg">
+                    <span className="size-1.5 rounded-full bg-brand" aria-hidden="true" />
+                    最新文章
+                  </h2>
+                  <PostCollection posts={explore.data.posts} />
+                </section>
+              )}
+            </div>
           )}
         </div>
       ) : result.error ? (

@@ -52,7 +52,7 @@ export function ColumnsPage() {
           {columns.map((column) => (
             <article
               key={column.id}
-              className="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-surface transition-colors hover:border-brand/40"
+              className="group flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-card transition-colors hover:border-brand/40"
             >
               <Link
                 to={`/columns/${column.slug}`}
@@ -94,15 +94,21 @@ export function ColumnsPage() {
                 </p>
 
                 {column.latest.length > 0 && (
-                  <ol className="mt-3 space-y-1.5 border-t border-border pt-3">
+                  <ol className="mt-3 space-y-0.5 border-t border-border pt-3">
                     {column.latest.map((post) => (
                       <li key={post.id} className="min-w-0">
+                        {/* 这些是入口，不是说明文字：给行内 hover 与箭头，别只靠标题变色。 */}
                         <Link
                           to={`/posts/${post.slug}`}
                           viewTransition={vt}
-                          className="block truncate text-sm text-muted no-underline transition-colors hover:text-brand"
+                          className="group/post -mx-1.5 flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
                         >
-                          {post.title}
+                          <span className="min-w-0 flex-1 truncate">{post.title}</span>
+                          <Icon
+                            name="arrowRight"
+                            size={12}
+                            className="shrink-0 text-faint opacity-0 transition-opacity group-hover/post:opacity-100"
+                          />
                         </Link>
                       </li>
                     ))}

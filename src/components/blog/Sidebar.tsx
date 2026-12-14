@@ -28,8 +28,27 @@ export function resolveSidebarModules(modules?: SidebarModule[]): SidebarModule[
 }
 
 /** 侧栏是否有任何卡片处于开启状态；全关时上层不渲染侧栏列。 */
-export function hasVisibleSidebarCards(modules?: SidebarModule[]): boolean {
-  return resolveSidebarModules(modules).some((module) => module.enabled);
+export function hasVisibleSidebarCards(modules?: SidebarModule[], omit?: SidebarModuleId[]): boolean {
+  return resolveSidebarModules(modules).some(
+    (module) => module.enabled && !(omit ?? []).includes(module.id),
+  );
+}
+
+/**
+ * 页面本身就在讲这件事时，侧栏不要再重复一遍。
+ *
+ * `/tags` 的正文和侧栏「标签」卡是同一份数据（32 个链接里 16 个完全重复），
+ * `/columns` 与专栏详情同理。这里只做路由级去重，用户自己的开关仍然有效。
+ */
+export function sidebarOmitFor(pathname: string): SidebarModuleId[] {
+  const exact: Record<string, SidebarModuleId[]> = {
+    '/tags': ['tags'],
+    '/columns': ['columns'],
+    '/about': ['about'],
+  };
+  if (exact[pathname]) return exact[pathname];
+  if (pathname.startsWith('/columns/')) return ['columns'];
+  return [];
 }
 
 function RailSection({
@@ -56,7 +75,7 @@ function RailSection({
  * 页边索引栏：圆角面板承载索引信息，配合小号标签，
  * 与正文形成“索引 → 内容”的阅读顺序。
  */
-export function Sidebar() {
+export function Sidebar({ omit }: { omit?: SidebarModuleId[] } = {}) {
   const { settings } = useSettings();
   const { site, features, layout } = settings;
   const vt = features.viewTransitions;
@@ -66,8 +85,10 @@ export function Sidebar() {
   const recent = useAsync(() => api.get<PostSummary[]>('/posts?perPage=5&sort=newest').then((r) => r.data), []);
   const tags = useAsync(() => fetchTags(), []);
 
+  const hidden = omit ?? [];
   const modules = resolveSidebarModules(layout.sidebarModules);
-  const enabled = (id: SidebarModuleId) => modules.some((m) => m.id === id && m.enabled);
+  const enabled = (id: SidebarModuleId) =>
+    !hidden.includes(id) && modules.some((m) => m.id === id && m.enabled);
 
   // 没有绑定任何专栏时接口返回空数组，卡片自然不渲染。
   const columnsEnabled = enabled('columns');

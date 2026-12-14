@@ -216,11 +216,14 @@ export function applyTheme(theme: ThemeSettings): void {
     if (fgRgb) {
       const white = { r: 255, g: 255, b: 255 };
       const bgIsDark = relativeLuminance(bgRgb) < 0.42;
-      const surface = bgIsDark ? mix(bgRgb, white, 0.06) : mix(bgRgb, white, 0.65);
-      const surface2 = bgIsDark ? mix(bgRgb, white, 0.1) : mix(bgRgb, fgRgb, 0.05);
-      const border = bgIsDark ? mix(bgRgb, white, 0.16) : mix(bgRgb, fgRgb, 0.14);
-      const muted = mix(fgRgb, bgRgb, 0.35);
-      const faint = mix(fgRgb, bgRgb, 0.55);
+      // 深色不能照搬浅色的混合比例：深底本身就很亮（例如 #303030），
+      // surface 只提 6% 几乎看不出边界，faint 落在卡片上只有 ~2.7:1。
+      // 口径：faint 对 surface ≥4.5，muted 对 surface ≥6（浅色维持原值）。
+      const surface = bgIsDark ? mix(bgRgb, white, 0.05) : mix(bgRgb, white, 0.65);
+      const surface2 = bgIsDark ? mix(bgRgb, white, 0.09) : mix(bgRgb, fgRgb, 0.05);
+      const border = bgIsDark ? mix(bgRgb, white, 0.24) : mix(bgRgb, fgRgb, 0.14);
+      const muted = mix(fgRgb, bgRgb, bgIsDark ? 0.2 : 0.35);
+      const faint = mix(fgRgb, bgRgb, bgIsDark ? 0.3 : 0.55);
       style.setProperty('--c-surface', rgbToChannels(surface));
       style.setProperty('--c-surface-2', rgbToChannels(surface2));
       style.setProperty('--c-border', rgbToChannels(border));

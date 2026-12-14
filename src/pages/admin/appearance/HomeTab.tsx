@@ -396,7 +396,7 @@ export function HomeTab() {
             ]}
           />
         </Row>
-        <Row label="模糊" description="卡片毛玻璃效果(极简风格不适用)">
+        <Row label="模糊" description="卡面通透度；只有压在图片/视频上的卡片才真的做背景模糊">
           <Segmented
             value={layout.cardBlur}
             onChange={(cardBlur) => setLayout({ cardBlur })}

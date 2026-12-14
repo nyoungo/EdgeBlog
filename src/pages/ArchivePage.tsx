@@ -110,12 +110,12 @@ export function ArchivePage() {
                   </span>
                 </button>
                 {open && (
-                  <ul className="mt-3 space-y-0.5">
+                  <ul className="mt-3 divide-y divide-border/50 border-t border-border/50">
                     {posts.map((post) => (
                       <li key={post.slug}>
                         <Link
                           to={`/posts/${encodeURIComponent(post.slug)}`}
-                          className="group flex items-baseline gap-3 rounded-xl px-2 py-2 no-underline transition-colors hover:bg-surface-2"
+                          className="group flex items-baseline gap-3 px-2 py-2.5 no-underline transition-colors hover:bg-surface-2"
                         >
                           <time className="shrink-0 text-xs tabular-nums text-faint">
                             {formatDateShort(post.published_at ?? post.created_at).slice(5)}

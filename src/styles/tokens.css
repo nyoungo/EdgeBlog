@@ -44,6 +44,12 @@
   --font-size-base: 16px;
   --line-height: 1.7;
   --gutter: 1.5rem;
+  /*
+   * 正文测量宽度：全站唯一口径。中文舒适区间 35–45 字/行，按 17px 算
+   * 44rem ≈ 704px ≈ 41 字。不跟着 `--max-width` 走——那是版心宽度，
+   * 放到 100% 时正文会拉成 68 字/行。
+   */
+  --reading-measure: 44rem;
 
   /* elevation: 低透明度、大扩散的冷色阴影，像一层很薄的雾 */
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04);
@@ -216,10 +222,10 @@
   --c-bg: 30 33 39;
   --c-surface: 37 41 48;
   --c-surface-2: 45 50 58;
-  --c-border: 60 67 77;
+  --c-border: 84 86 91;
   --c-fg: 214 220 229;
   --c-muted: 152 162 176;
-  --c-faint: 122 132 146;
+  --c-faint: 135 144 157;
   --c-brand: 112 166 250;
   --c-brand-fg: 15 18 24;
 }
@@ -228,10 +234,10 @@
   --c-bg: 32 34 38;
   --c-surface: 39 42 47;
   --c-surface-2: 47 51 57;
-  --c-border: 63 68 76;
+  --c-border: 86 87 90;
   --c-fg: 209 213 219;
   --c-muted: 156 163 174;
-  --c-faint: 126 134 146;
+  --c-faint: 138 145 156;
   --c-brand: 190 202 218;
   --c-brand-fg: 20 24 30;
 }
@@ -240,10 +246,10 @@
   --c-bg: 34 32 29;
   --c-surface: 41 39 35;
   --c-surface-2: 50 47 42;
-  --c-border: 66 62 56;
+  --c-border: 87 86 83;
   --c-fg: 218 212 203;
   --c-muted: 170 163 151;
-  --c-faint: 138 131 119;
+  --c-faint: 147 141 130;
   --c-brand: 228 177 96;
   --c-brand-fg: 24 20 14;
 }
@@ -252,10 +258,10 @@
   --c-bg: 27 35 34;
   --c-surface: 34 44 42;
   --c-surface-2: 42 55 52;
-  --c-border: 56 72 68;
+  --c-border: 82 88 87;
   --c-fg: 206 221 216;
   --c-muted: 150 172 165;
-  --c-faint: 122 142 136;
+  --c-faint: 130 149 143;
   --c-brand: 110 206 190;
   --c-brand-fg: 13 24 22;
 }
@@ -264,10 +270,10 @@
   --c-bg: 29 34 28;
   --c-surface: 36 42 35;
   --c-surface-2: 44 52 42;
-  --c-border: 58 70 55;
+  --c-border: 83 87 82;
   --c-fg: 211 221 208;
   --c-muted: 156 172 150;
-  --c-faint: 126 142 121;
+  --c-faint: 131 147 126;
   --c-brand: 132 192 148;
   --c-brand-fg: 16 24 16;
 }
@@ -276,10 +282,10 @@
   --c-bg: 31 29 36;
   --c-surface: 38 36 45;
   --c-surface-2: 47 44 55;
-  --c-border: 62 58 72;
+  --c-border: 85 83 89;
   --c-fg: 214 210 223;
   --c-muted: 162 156 178;
-  --c-faint: 132 126 148;
+  --c-faint: 143 138 158;
   --c-brand: 172 154 220;
   --c-brand-fg: 20 18 26;
 }

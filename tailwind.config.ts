@@ -52,7 +52,9 @@ export default {
       maxWidth: {
         content: 'var(--max-width)',
         prose: 'var(--max-width)',
-        reading: '68ch',
+        // 正文测量宽度：44rem ≈ 704px，17px 下约 41 个汉字/行。
+        // 不用 ch：ch 随字体变化，中文正文口径会漂。
+        reading: 'var(--reading-measure)',
         rail: '20rem',
       },
       fontSize: {

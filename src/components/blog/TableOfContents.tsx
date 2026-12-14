@@ -28,7 +28,7 @@ export function TableOfContents({ entries, className }: { entries: TocEntry[]; c
   return (
     <nav className={cn('text-sm', className)} aria-label="目录">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-faint">目录</p>
-      <ul className="space-y-1.5 border-l border-border">
+      <ul className="space-y-0.5 border-l border-border">
         {entries.map((entry) => (
           <li key={entry.id}>
             <a
@@ -39,7 +39,7 @@ export function TableOfContents({ entries, className }: { entries: TocEntry[]; c
                 history.replaceState(null, '', `#${entry.id}`);
               }}
               className={cn(
-                '-ml-px block border-l-2 py-0.5 pl-3 no-underline transition-colors',
+                '-ml-px block border-l-2 py-1.5 pl-3 no-underline transition-colors',
                 entry.depth === 3 && 'pl-6',
                 active === entry.id
                   ? 'border-brand text-brand'
