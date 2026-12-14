@@ -396,7 +396,7 @@ export function HomeTab() {
             ]}
           />
         </Row>
-        <Row label="模糊" description="卡面通透度；只有压在图片/视频上的卡片才真的做背景模糊">
+        <Row label="模糊" description="卡面通透度：数值越大越透，露出页面背景；只有压在图片/视频上的浮层卡才真的做背景模糊">
           <Segmented
             value={layout.cardBlur}
             onChange={(cardBlur) => setLayout({ cardBlur })}
@@ -408,7 +408,7 @@ export function HomeTab() {
             ]}
           />
         </Row>
-        <Row label="显示摘要" description="关闭后卡片只保留封面、标题与日期/阅读时长">
+        <Row label="显示摘要" description="关闭后卡片只保留封面、标题与日期">
           <Switch
             checked={layout.showExcerpt !== false}
             onChange={(showExcerpt) => setLayout({ showExcerpt })}

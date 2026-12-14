@@ -845,8 +845,28 @@ muted 混 20%、faint 混 30%，口径是 **faint 对 surface ≥4.5、muted 对
 
 解剖顺序固定为「封面 → 标签（置顶/专栏/标签）→ 标题 → 摘要 → 底部元信息」：
 
-- 元信息只放日期 / 阅读时长 / 浏览量；专栏与标签上移到标题上方，否则 267px 宽的
-  三列卡片里 footer 会被挤成两三行；
+- 元信息只放日期 / 浏览量（阅读时长已按需求移除，不要再加回来）；专栏与标签默认在
+  标题上方，网格卡例外：有封面时压到封面底部那一行（见下），否则 267px 宽的三列卡片里
+  footer 会被挤成两三行；
+- 网格卡的有封面版本把封底一行交给「左标签/阅读量 + 右日期」：外层是
+  `absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/55 via-black/20 to-transparent`
+  的短渐变做底，保证浅色照片上的文字可读。左边**有专栏或标签时显示标签**，
+  没有标签且 `features.views` 打开时改显示**阅读量**（`MetaViews`），右侧永远是
+  `MetaDate`；日期移到封面后要一起撤掉正文那条 footer，否则同一日期会出现两次；
+- 网格卡容器必须带 `items-start`，卡片本身**不要 `h-full`**：日期上封面之后正文
+  末尾就是卡片末尾，若继续被行高拉齐（`align-items: stretch` + `h-full`），标题/摘要
+  短的文章会在卡片下方空出一大块白。代价是同排卡片底边会差一到两行，这是有意的
+  （封面与文字基线保持对齐比底边齐更重要）；
+- 封底这行的标签**不用胶囊**（`CardLabels` 传 `plain`）：字号、字重、颜色与旁边的日期
+  完全一致（`CARD_SIZE[size].meta` + `text-white/75`），只靠 `gap-x-3` 分隔，避免
+  「胶囊标签 vs 裸日期」两种材质并排显得突兀；其它位置（正文标题上方、浮层卡）仍用胶囊。
+- 封底标签行**不换行**：`CardLabels` 传 `fit` 时用 `flex-nowrap overflow-hidden`，
+  用 `ResizeObserver` 逐枚测量，文字被截断（胶囊自身**或内层 truncate** 出现
+  `scrollWidth > clientWidth`）或加上这枚会溢出的**整枚隐藏**，宁可只剩一枚也不换行、
+  不裁半个；fit 模式不受「小卡只留一个 / 常规最多两枚」的条数上限限制，能放几枚放几枚。
+  左侧容器 `min-w-0 flex-1`、日期 `shrink-0`，所以日期永远贴右对齐不会被长标签挤走；
+- 所有卡片都不再画「继续读」箭头（`CardArrow` 已删除）。hover 只靠边框转主色 +
+  封面 1.04 推近来表达可点；
 - 摘要显示由 `layout.showExcerpt` 控制，读取一律 `!== false`（老设置没有该字段时
   仍显示摘要）。加字段必须同时改四处，缺一处会被静默丢弃：`shared/types.ts` 的
   `LayoutSettings`、`shared/settings-defaults.ts` 的默认值、
@@ -858,13 +878,16 @@ muted 混 20%、faint 混 30%，口径是 **faint 对 surface ≥4.5、muted 对
   文字会落在一条没有画面的深色空槽上；
 - 浮层卡的压暗渐变是**文字块自己的背景**（`bg-gradient-to-b from-transparent to-black/30`），
   从第一行文字处开始、透明度 0% → 30%，不要铺满整卡：铺满会把图片上半截也压灰，
-  明明那里没有字。文字块越高，渐变起点自动越高，始终只压在文字上；改不透明度时
-  用任意值写法（如 `to-black/30`），但注意 Tailwind 的透明度量表里没有 88，
-  写 `from-black/88` 会静默不生成，需写成 `from-black/[0.88]`；
-- 卡片标题必须显式写 `text-wrap`。全局 `h1–h6` 是 `text-wrap: balance`（为了让大标题
-  两行等长），在 267px 的窄卡里会把每行都拉平，导致总在离右边还有一段距离时换行；
-- hover 不做整体上浮，靠边框转主色 + 封面 1.04 推近 + 箭头滑动；`backdrop-filter`
-  只在 overlay 卡上开（静态卡背后是页面底色，见上一节）。
+  明明那里没有字。文字块越高，渐变起点自动越高，始终只压在文字上；
+- **`cardBlur` 的语义**（后台「模糊 / 卡面通透度」）：静态卡只改变通透度
+  （`STATIC_SURFACE`：`none` = 实底，`sm/md/lg` = `bg-surface/95|85|75`），真正的
+  `backdrop-filter` 只给浮层卡——加在**文字块**上（`mediaBlurClass(blur)`），糊的是
+  身后那张封面照片；不要加在卡片本体上，本体会被 `absolute inset-0` 的封面盖住，
+  模糊等于没做（这正是之前「这个选项一点作用也没有」的原因）；
+- Tailwind 的 opacity 修饰符只认 **5 的倍数**（默认刻度 0/5/10…/95/100）。写
+  `bg-surface/94`、`from-black/88` 这类非 5 倍数会**静默不生成**，需要写成
+  `bg-surface/[0.94]`、`from-black/[0.88]`；改完在编译后的 `dist/assets/*.css` 里
+  grep 一下类名确认；
 
 ### `cn()` 必须做冲突消解，否则「组件默认值 + 调用方覆盖」会随机失效
 
