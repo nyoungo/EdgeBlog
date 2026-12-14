@@ -382,20 +382,26 @@ export function HomePage() {
                   id="latest"
                   className="mb-12 scroll-mt-[calc(var(--eb-header-h,64px)+2.5rem)] sm:mb-16"
                 >
-                  <SectionHeading
-                    title={tagInfo ? `#${tagInfo.name}` : '最新'}
-                    right={
-                      activeTag ? (
-                        <Link
-                          to="/#latest"
-                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
-                        >
-                          <Icon name="close" size={12} />
-                          清除筛选
-                        </Link>
-                      ) : undefined
-                    }
-                  />
+                  {/*
+                    没在筛标签时不画章节标题（首页不需要「最新」这一行），
+                    只有带了 ?tag= 才用标题显示当前筛选并给出清除入口。
+                  */}
+                  {(tagInfo || activeTag) && (
+                    <SectionHeading
+                      title={tagInfo ? `#${tagInfo.name}` : '标签筛选'}
+                      right={
+                        activeTag ? (
+                          <Link
+                            to="/#latest"
+                            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted no-underline transition-colors hover:bg-surface-2 hover:text-brand"
+                          >
+                            <Icon name="close" size={12} />
+                            清除筛选
+                          </Link>
+                        ) : undefined
+                      }
+                    />
+                  )}
                   {latest.error && posts.length === 0 ? (
                     <ErrorState description={latest.error} onRetry={latest.reload} />
                   ) : latest.loading && posts.length === 0 ? (
