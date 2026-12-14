@@ -363,7 +363,7 @@ export function PostCard({
           <div className="flex items-start gap-2">
             <h3
               className={cn(
-                'min-w-0 font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
+                'min-w-0 text-wrap font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
                 s.title,
               )}
             >
@@ -402,7 +402,7 @@ export function PostCard({
         <div className="min-w-0 flex-1">
           <h3
             className={cn(
-              'line-clamp-2 font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
+              'line-clamp-2 text-wrap font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
               s.title,
             )}
           >
@@ -438,13 +438,21 @@ export function PostCard({
           alt=""
           className={cn('absolute inset-0 h-full w-full', COVER_ZOOM)}
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
         {post.pinned === 1 && <PinnedBadge overlay />}
-        <div className={cn('relative mt-auto w-full', s.pad)}>
+        {/*
+          渐变从第一行文字开始（不额外留过渡区），透明度从 0% 递增到 30%：
+          图片上方与文字之外完全不加压暗，是最轻的一档兜底。
+        */}
+        <div
+          className={cn(
+            s.pad,
+            'relative mt-auto w-full bg-gradient-to-b from-transparent to-black/30',
+          )}
+        >
           <CardLabels post={post} size={settings.layout.cardSize} onMedia showPinned={false} />
           <h3
             className={cn(
-              'mt-1.5 font-heading tracking-tight text-white',
+              'mt-1.5 text-wrap font-heading tracking-tight text-white',
               s.title,
             )}
           >
@@ -484,7 +492,7 @@ export function PostCard({
         <CardLabels post={post} size={settings.layout.cardSize} showPinned={!post.cover_url} />
         <h3
           className={cn(
-            'font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
+            'text-wrap font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
             s.title,
           )}
         >
@@ -537,7 +545,7 @@ export function LeadCard({ post }: { post: PostSummary }) {
             </span>
           )}
         </div>
-        <h2 className="mt-3 font-heading text-2xl leading-[1.16] tracking-tight text-fg transition-colors group-hover:text-brand sm:text-3xl md:text-[2rem]">
+        <h2 className="mt-3 text-wrap font-heading text-2xl leading-[1.16] tracking-tight text-fg transition-colors group-hover:text-brand sm:text-3xl md:text-[2rem]">
           {post.title}
         </h2>
         {excerpt && (
@@ -585,7 +593,7 @@ export function RowCard({ post, highlight }: { post: PostSummary; highlight?: st
       <div className="min-w-0 flex-1">
         <h3
           className={cn(
-            'font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
+            'text-wrap font-heading tracking-tight text-fg transition-colors group-hover:text-brand',
             s.title,
           )}
         >

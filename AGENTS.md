@@ -856,6 +856,13 @@ muted 混 20%、faint 混 30%，口径是 **faint 对 surface ≥4.5、muted 对
 - 浮层卡的封面必须 `absolute inset-0 h-full w-full object-cover` 铺满整张卡，卡片高度靠
   `overlayMin` 撑。别用 `aspect-*` 给封面定高：同排卡片被撑高时，封面只占上半截，
   文字会落在一条没有画面的深色空槽上；
+- 浮层卡的压暗渐变是**文字块自己的背景**（`bg-gradient-to-b from-transparent to-black/30`），
+  从第一行文字处开始、透明度 0% → 30%，不要铺满整卡：铺满会把图片上半截也压灰，
+  明明那里没有字。文字块越高，渐变起点自动越高，始终只压在文字上；改不透明度时
+  用任意值写法（如 `to-black/30`），但注意 Tailwind 的透明度量表里没有 88，
+  写 `from-black/88` 会静默不生成，需写成 `from-black/[0.88]`；
+- 卡片标题必须显式写 `text-wrap`。全局 `h1–h6` 是 `text-wrap: balance`（为了让大标题
+  两行等长），在 267px 的窄卡里会把每行都拉平，导致总在离右边还有一段距离时换行；
 - hover 不做整体上浮，靠边框转主色 + 封面 1.04 推近 + 箭头滑动；`backdrop-filter`
   只在 overlay 卡上开（静态卡背后是页面底色，见上一节）。
 
