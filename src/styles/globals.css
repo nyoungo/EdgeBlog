@@ -428,6 +428,13 @@
     background: rgb(var(--c-bg) / var(--eb-hero-ol-dark, 0));
   }
 
+  /* 卡片封面：亮色主题不加层，暗色主题与 hero 共用 --c-bg 压暗。
+     用独立的一层（而不是给 <img> 加 filter），这样缩放/描边仍作用在图片上，
+     压暗层不会跟着 hover 放大，也不会影响封面底部那条文字渐变。 */
+  [data-mode='dark'] .eb-cover-scrim {
+    background: rgb(var(--c-bg) / var(--eb-cover-ol-dark, 0.3));
+  }
+
   /* 压在图片/视频上的文字与图标。 */
   .eb-on-media {
     text-shadow: var(--eb-hero-text-shadow);

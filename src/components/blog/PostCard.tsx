@@ -148,13 +148,19 @@ export function Cover({
     );
   }
   return (
-    <img
-      src={url}
-      alt={alt ?? title}
-      loading="lazy"
-      decoding="async"
-      className={cn('object-cover', COVER_EDGE, className)}
-    />
+    // 外层负责尺寸/圆角/裁切（调用方传进来的 className 仍然按「封面盒子」用），
+    // 图片绝对定位铺满，再盖一层暗色模式专属的压暗层——与 hero 的遮罩同一口径，
+    // 否则暗色主题下大片 hero 被压暗、下方卡片却全亮，页面上会出现一条断层。
+    <div className={cn('relative overflow-hidden', className)}>
+      <img
+        src={url}
+        alt={alt ?? title}
+        loading="lazy"
+        decoding="async"
+        className={cn('absolute inset-0 h-full w-full object-cover', COVER_EDGE)}
+      />
+      <span className="eb-cover-scrim pointer-events-none absolute inset-0" aria-hidden="true" />
+    </div>
   );
 }
 
