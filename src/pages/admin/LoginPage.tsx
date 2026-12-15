@@ -64,7 +64,7 @@ export function LoginPage() {
           {site.tagline && (
             <LabelPill>写作者后台</LabelPill>
           )}
-          <p className="mt-5 font-heading text-2xl leading-snug tracking-tight text-fg text-balance">
+          <p className="mt-5 font-heading text-2xl leading-snug tracking-tight text-fg">
             {site.tagline || '管理内容、评论与发布节奏。'}
           </p>
           {site.description && (

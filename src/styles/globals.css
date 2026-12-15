@@ -47,7 +47,6 @@
     @apply font-heading font-semibold text-fg;
     line-height: 1.18;
     letter-spacing: -0.02em;
-    text-wrap: balance;
   }
 
   p {
@@ -465,13 +464,9 @@
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.02;
-    text-wrap: balance;
   }
   .eb-rule {
     border-top: 1px solid rgb(var(--c-border) / 0.9);
-  }
-  .text-balance {
-    text-wrap: balance;
   }
   .text-pretty {
     text-wrap: pretty;

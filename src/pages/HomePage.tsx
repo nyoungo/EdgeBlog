@@ -185,7 +185,7 @@ function HomeHero({
 
           <h1
             className={cn(
-              'eb-display text-[clamp(2.5rem,7vw,4.5rem)] text-balance',
+              'eb-display text-[clamp(2.5rem,7vw,4.5rem)]',
               !hero.textColor && (onMedia ? 'text-white' : 'text-fg'),
             )}
             style={titleStyle}
