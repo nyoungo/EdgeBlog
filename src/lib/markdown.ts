@@ -30,7 +30,7 @@ import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { marked, type Tokens } from 'marked';
 import { looksLikeHtmlBody } from '@shared/content';
-import { sanitizeInlineStyle } from './html-content';
+import { sanitizeInlineStyle, makeBackgroundTranslucent, isBlockLevelTag } from './html-content';
 
 /**
  * The ONE place where Markdown becomes HTML. Rendered output is always passed
@@ -264,7 +264,9 @@ export function renderHtmlContent(html: string): string {
   container.innerHTML = clean;
 
   container.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
-    const style = sanitizeInlineStyle(el.getAttribute('style') ?? '');
+    let style = sanitizeInlineStyle(el.getAttribute('style') ?? '');
+    // 块级色块的不透明背景压成半透明，与 Markdown 引用块 / 代码块保持同一通透度。
+    if (style && isBlockLevelTag(el.tagName)) style = makeBackgroundTranslucent(style);
     if (style) el.setAttribute('style', style);
     else el.removeAttribute('style');
   });

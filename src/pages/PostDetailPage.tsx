@@ -190,7 +190,8 @@ export function PostDetailPage() {
 
       {showToc && (
         // 长文在窄屏/中屏上没有侧栏，用折叠面板保留导航。
-        <details className="mt-6 rounded-xl border border-border/70 bg-surface p-3.5 sm:mt-8 sm:p-4 lg:hidden">
+        // 卡面与正文块（引用/代码块）同一透明度，底图能透出来；实底会让它像一块贴片。
+        <details className="mt-6 rounded-xl border border-border/70 bg-surface/75 p-3.5 sm:mt-8 sm:p-4 lg:hidden">
           <summary className="cursor-pointer list-none text-sm font-semibold text-fg">
             <span className="inline-flex items-center gap-1.5">
               <Icon name="list" size={15} />
@@ -281,8 +282,9 @@ export function PostDetailPage() {
       {showToc ? (
         <div className="article-layout grid w-full gap-10 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
           <aside className="hidden lg:block">
-            {/* 目录比视口高时必须在卡片内部滚动，否则末尾几条永远看不到。 */}
-            <div className="rail-sticky max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border/70 bg-surface p-4">
+            {/* 目录比视口高时必须在卡片内部滚动，否则末尾几条永远看不到。
+                卡面同样走半透明：与正文块一致，不打断阅读区的通透层次。 */}
+            <div className="rail-sticky max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border/70 bg-surface/75 p-4">
               <TableOfContents entries={toc} />
             </div>
           </aside>
