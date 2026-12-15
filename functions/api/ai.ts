@@ -4,7 +4,7 @@ import type { AiChatContext, AiChatMessage, AiSettings, AiSettingsView } from '@
 import { requireAdmin } from '../lib/auth';
 import {
   aiBindingAvailable,
-  aiChatStream,
+  aiChatStreamDetailed,
   aiProviderReady,
   chatComplete,
   listAiModels,
@@ -133,13 +133,33 @@ const generateSchema = z.object({
   title: z.string().trim().max(200).default(''),
   contentMd: z.string().max(200_000).default(''),
   hint: z.string().trim().max(2000).default(''),
+  /** 正文分段接力:已写好的正文(上一次请求的 text 累计),从 0 开始逐段变长。 */
+  partial: z.string().max(500_000).default(''),
+  /** 当前段序号(仅用于回传,便于前端定位)。 */
+  index: z.coerce.number().int().min(0).max(50).default(0),
 });
 
 const CONTENT_INPUT_LIMIT = 12_000;
+/** 每段正文的输出上限:把单次请求压在可预期的时长内,写完由前端接着请求下一段。 */
+const CONTENT_SEGMENT_TOKENS = 900;
+/** 接力时只带已写内容的末尾这些字,上下文不随文章变长无限膨胀。 */
+const CONTENT_PARTIAL_TAIL_CHARS = 6000;
+const CONTENT_SEGMENT_DIRECTIVE = [
+  '这篇文章会分多次请求接力写完:每次请求只输出接下来的内容。',
+  '请紧接着「已写好的正文」的最后一个字继续写,不要重复已有内容,不要重新开头,不要加开场白,不要总结全文,不要写「未完待续」之类的提示。',
+  '用 Markdown 写作;整篇文章自然写完时直接收尾即可。',
+].join('\n');
 
-/** Admin: generate an excerpt or a full article via the configured provider. */
+function tailChars(text: string, maxChars: number): string {
+  const chars = Array.from(text);
+  return chars.length <= maxChars ? text : chars.slice(-maxChars).join('');
+}
+
+/** Admin: generate an excerpt, or one segment of a full article (multi-request relay). */
 aiRoutes.post('/generate', async (c) => {
-  await limitUpstream(c, 'generate', 20, 300);
+  // 分段接力会让一次「生成正文」变成多次请求(约 2–8 次),额度按请求次数算,
+  // 不能沿用摘要时代的 20 次/5 分钟。
+  await limitUpstream(c, 'generate', 60, 300);
   const body = await parseJson(c, generateSchema);
   const settings = await readAiSettings(c.env);
 
@@ -151,25 +171,61 @@ aiRoutes.post('/generate', async (c) => {
     throw AppError.badRequest('请先填写标题或写作要求，再生成正文');
   }
 
-  const systemPrompt = body.mode === 'excerpt' ? settings.excerptPrompt : settings.contentPrompt;
+  if (body.mode === 'excerpt') {
+    const parts: string[] = [];
+    if (body.title) parts.push(`标题：${body.title}`);
+    if (body.hint) parts.push(`要求：${body.hint}`);
+    if (source.trim()) parts.push(`参考内容：\n${source}`);
+    const messages: ChatMessage[] = [
+      { role: 'system', content: settings.excerptPrompt },
+      { role: 'user', content: parts.join('\n\n') },
+    ];
+    const text = await chatComplete(c.env, messages);
+    return ok(c, { text, mode: 'excerpt', complete: true, index: 0 });
+  }
+
+  const partial = body.partial;
+  const hasPartial = partial.trim().length > 0;
   const parts: string[] = [];
   if (body.title) parts.push(`标题：${body.title}`);
   if (body.hint) parts.push(`要求：${body.hint}`);
-  if (source.trim()) parts.push(`参考内容：\n${source}`);
+  if (hasPartial) {
+    parts.push(
+      `已写好的正文（只附上末尾 ${CONTENT_PARTIAL_TAIL_CHARS} 字以内，前面的内容已经写好）：\n\n${tailChars(partial, CONTENT_PARTIAL_TAIL_CHARS)}\n\n请紧接着上面的结尾继续写，不要重复已有内容。`,
+    );
+  } else {
+    // 参考内容只在这一篇的第一段带上:后面几段只保留标题/要求/已写部分,
+    // 否则每段都要重读一遍参考资料,请求既慢又费 token。
+    if (source.trim()) parts.push(`参考内容：\n${source}`);
+    parts.push('请开始写作。');
+  }
 
   const messages: ChatMessage[] = [
-    { role: 'system', content: systemPrompt },
+    { role: 'system', content: `${settings.contentPrompt}\n\n${CONTENT_SEGMENT_DIRECTIVE}` },
     { role: 'user', content: parts.join('\n\n') },
   ];
 
-  // 整篇正文动辄两三分钟,非流式会撞 Workers AI 的 ~120s 请求上限(3046),
-  // 长文改走流式聚合;摘要很快,保持普通调用即可。两者的整体超时
-  // 都用「AI 设置」里配置的值,调用方不再传死数字。
-  const text =
-    body.mode === 'content'
-      ? await aiChatStream(c.env, messages)
-      : await chatComplete(c.env, messages);
-  return ok(c, { text, mode: body.mode });
+  // 推理模型可能把本段预算都用在 reasoning 上(正文为空且 finish_reason=length),
+  // 这时放大小段预算重试一次,而不是把错误甩给用户。
+  let outcome;
+  try {
+    outcome = await aiChatStreamDetailed(c.env, messages, { maxTokens: CONTENT_SEGMENT_TOKENS });
+  } catch (err) {
+    if (err instanceof AppError && /被截断/.test(err.message)) {
+      outcome = await aiChatStreamDetailed(c.env, messages, {
+        maxTokens: Math.min(32_000, CONTENT_SEGMENT_TOKENS * 4),
+      });
+    } else {
+      throw err;
+    }
+  }
+  return ok(c, {
+    text: outcome.text,
+    mode: 'content',
+    // 只有撞到本段 token 上限才需要前端接着请求下一段;自然收尾就是整篇写完了。
+    complete: outcome.finish !== 'length',
+    index: body.index,
+  });
 });
 
 /* ------------------------------------------------------------- 生图测试 */
@@ -250,6 +306,9 @@ aiRoutes.post('/chat', async (c) => {
     content: message.content,
   }));
   const context: AiChatContext | undefined = body.context;
-  const result = await runAiAgent(c.env, user, messages, context);
+  // 整个聊天的总预算按「AI 设置 → 请求超时」算,而不是每个工具轮各等一次:
+  // 否则 6 轮 × 5 分钟会远超前端的等待上限。
+  const settings = await readAiSettings(c.env);
+  const result = await runAiAgent(c.env, user, messages, context, { budgetMs: settings.timeoutMs });
   return ok(c, result);
 });

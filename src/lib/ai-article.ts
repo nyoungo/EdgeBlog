@@ -1,0 +1,67 @@
+import type { AiGenerateResult } from '@shared/types';
+import { api } from './api';
+
+/**
+ * 分段接力生成正文。
+ *
+ * 一次请求只生成一段(服务端限制本段输出 token),返回 `complete=false` 时把已
+ * 生成内容作为 `partial` 再请求下一段。这样每个 HTTP 请求的耗时都可预期,
+ * 不会出现「一个请求憋 5 分钟最后超时」。编辑器与 AI 助手共用这条链路。
+ */
+export const DEFAULT_MAX_SEGMENTS = 30;
+
+export interface GenerateArticleOptions {
+  title: string;
+  /** 参考资料(仅第一段带上;后续段落只带已写内容末尾)。 */
+  contentMd?: string;
+  /** 写作要求 / 提纲 / 字数。 */
+  hint?: string;
+  maxSegments?: number;
+  signal?: AbortSignal;
+  /** 每完成一段回调一次,参数是累计后的完整正文与已请求段数。 */
+  onProgress?: (text: string, segment: number) => void;
+}
+
+export interface GenerateArticleResult {
+  text: string;
+  /** 模型自然收尾为 true;达到分段上限仍被截断为 false。 */
+  complete: boolean;
+  segments: number;
+}
+
+export async function generateArticleInSegments(
+  options: GenerateArticleOptions,
+): Promise<GenerateArticleResult> {
+  const maxSegments = options.maxSegments ?? DEFAULT_MAX_SEGMENTS;
+  let text = '';
+  let index = 0;
+  let complete = false;
+
+  while (index < maxSegments) {
+    if (options.signal?.aborted) {
+      throw new DOMException('已取消生成', 'AbortError');
+    }
+    const { data } = await api.post<AiGenerateResult>('/ai/generate', {
+      mode: 'content',
+      title: options.title.trim(),
+      contentMd: options.contentMd ?? '',
+      hint: options.hint ?? '',
+      partial: text,
+      index,
+    });
+    const piece = data.text;
+    if (piece.trim()) {
+      text += piece;
+      options.onProgress?.(text, index + 1);
+    }
+    index += 1;
+    if (data.complete) {
+      complete = true;
+      break;
+    }
+    // 本段撞了 token 上限却一个字都没返回:继续请求只会死循环。
+    if (!piece.trim()) break;
+  }
+
+  return { text, complete, segments: index };
+}

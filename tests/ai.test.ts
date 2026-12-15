@@ -6,6 +6,7 @@ import {
   aiBindingAvailable,
   aiChatComplete,
   aiChatStream,
+  aiChatStreamDetailed,
   aiProviderReady,
   chatComplete,
   cloudflareModelId,
@@ -685,6 +686,52 @@ describe('aiChatStream (cloudflare)', () => {
     await expect(
       aiChatStream(env, [{ role: 'user', content: '你好' }], { timeoutMs: 400, idleTimeoutMs: 200 }),
     ).rejects.toThrow('流式输出超时');
+  });
+
+  it('aiChatStreamDetailed 保留首尾空白并带回 finish_reason', async () => {
+    const env = fakeEnv({}, {
+      run: async () => sseStream(['  第一段\n', '\n第二段\n'], 'length'),
+    });
+    const result = await aiChatStreamDetailed(env, [{ role: 'user', content: '写正文' }]);
+    // 分段接力靠未 trim 的原始文本保持段落衔接,靠 finish 判断是否写完。
+    expect(result.text).toBe('  第一段\n\n第二段\n');
+    expect(result.finish).toBe('length');
+  });
+
+  it('等待首个分片的时间也计入整体预算', async () => {
+    vi.useFakeTimers();
+    try {
+      // 0.5s 后才拿到流、0.7s 收到唯一一个分片;整体预算 1s。
+      // 旧实现从「开始读流」才计时,会拖到 1.5s;现在必须在 1s 报超时。
+      const env = fakeEnv({}, {
+        run: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          return new ReadableStream<Uint8Array>({
+            start(controller) {
+              setTimeout(() => {
+                controller.enqueue(
+                  new TextEncoder().encode('data: {"choices":[{"delta":{"content":"x"}}]}\n\n'),
+                );
+              }, 200);
+            },
+          });
+        },
+      });
+      const promise = aiChatStreamDetailed(env, [{ role: 'user', content: '写正文' }], {
+        timeoutMs: 1_000,
+        idleTimeoutMs: 600,
+      });
+      const outcome = promise.then(() => 'resolved', () => 'rejected');
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(await Promise.race([outcome, Promise.resolve('pending')])).toBe('pending');
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(promise).rejects.toThrow('流式输出超时');
+      expect(await outcome).toBe('rejected');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -173,6 +173,35 @@ Secure）、canonical / RSS 指向 localhost。这些本地覆盖项现在保持
 - 兼容三种分片形态:`choices[].delta`、`choices[].message`、旧版顶层 `{ response }`;
   模型不支持流式直接返回完整对象时退化成一次普通解析。
 
+### 长文生成拆成多次请求接力:不要在一个请求里憋完整篇
+
+`/ai/chat` 工具循环最多 6 轮、每轮各等 `timeoutMs`,一个请求可能拖到十几分钟;
+`/ai/generate` 一次写完长文也会让前端先按 330 秒超时掐断(用户看到的就是
+「请求超时（已等待 330 秒）」)。**解决办法是分段接力,不是继续调大超时**:
+
+- 编辑器「AI 生成正文」走 `src/lib/ai-article.ts` 的 `generateArticleInSegments()`:
+  `POST /ai/generate` 的 content 模式每次只生成一段(`CONTENT_SEGMENT_TOKENS = 900`),
+  返回 `{ text, complete, index }`;`complete === false` 时前端把累计文本作为
+  `partial` 再请求下一段(服务端只带已写内容末尾 `CONTENT_PARTIAL_TAIL_CHARS` 字和
+  第一段的参考资料),直到模型自然收尾或到分段上限。每段完成立即写回编辑器,
+  中途失败也保留已生成部分。`partial` 不能 trim —— 段落衔接依赖原始换行;
+  AI 服务端用 `aiChatStreamDetailed()` 带回 `finish_reason`,`finish === 'length'`
+  才是「还没写完」;
+- 悬浮 AI 助手写长文时,模型只调 `start_article_draft` 建空草稿(返回 `postId` /
+  `title` / `hint` 的 `clientData`,前端 `AiAssistant` 据此启动同一套分段接力并
+  `PUT /posts/:id` 写回正文)。工具提示词里明确要求**不要**用 `create_post`
+  一次写入长文,只有用户已提供现成正文时才直接传 `contentMd`;
+- 前端等待上限跟随「AI 设置 → 请求超时」:`src/lib/api.ts` 的
+  `setAiRequestBudget()` 在三个页面读取 `/ai/settings` 后同步 `timeoutMs`,
+  `/ai/generate` 与 `/ai/chat` 的超时 = `timeoutMs + 30s`(默认 330s),别再写死;
+- 服务端时间预算按**整个请求**算:`aiChatStream` 从进入函数开始计时,等首个分片
+  的时间也计入 `timeoutMs`;`/ai/chat` 把 `settings.timeoutMs` 作为
+  `runAiAgent({ budgetMs })` 的总预算,`runToolLoop` 为成文轮预留
+  `reserveForFinal()`(40%,45s 起、180s 封顶),工具轮先扣掉这份额度,超时且
+  已有操作时用「已执行 N 项操作」收尾而不是直接抛错;
+- `/ai/generate` 的限流按请求次数算,分段后一篇约 2–8 次请求,额度已从 20 次
+  提到 60 次/5 分钟;摘要与「测试连接」仍是一次请求返回完整结果。
+
 ### 定时发文已改为工作流节点编排:不要再回到「让模型自己决定调什么工具」
 
 早期是「把 `generate_image` / `web_search` 交给正文代理的工具循环」,结果模型可以不调、

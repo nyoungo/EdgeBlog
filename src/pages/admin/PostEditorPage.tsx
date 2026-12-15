@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type {
+  AiGenerateResult,
   AiSettingsView,
   ColumnSummary,
   MediaItem,
@@ -10,7 +11,8 @@ import type {
   WechatLengthReport,
   WechatSettingsView,
 } from '@shared/types';
-import { ApiError, api } from '../../lib/api';
+import { ApiError, api, setAiRequestBudget } from '../../lib/api';
+import { generateArticleInSegments } from '../../lib/ai-article';
 import { prepareWechatAssets } from '../../lib/wechat-prepare';
 import { parseSqlDate } from '../../lib/format';
 import { useAsync, useDocumentTitle, useUnsavedChangesGuard } from '../../hooks';
@@ -112,6 +114,8 @@ export function PostEditorPage() {
   const [picker, setPicker] = useState<null | 'cover' | 'og'>(null);
   const [aiReady, setAiReady] = useState(false);
   const [aiBusy, setAiBusy] = useState<null | 'excerpt' | 'content'>(null);
+  /** 正文分段接力已完成的段数(只用于按钮上显示进度)。 */
+  const [aiSegments, setAiSegments] = useState(0);
   const [wechatReady, setWechatReady] = useState(false);
   const [wechatPushing, setWechatPushing] = useState(false);
   const [wechatLength, setWechatLength] = useState<WechatLengthReport | null>(null);
@@ -186,7 +190,10 @@ export function PostEditorPage() {
     api
       .get<AiSettingsView>('/ai/settings')
       .then(({ data }) => {
-        if (!cancelled) setAiReady(data.ready);
+        if (cancelled) return;
+        setAiReady(data.ready);
+        // 前端等待上限跟随「AI 设置 → 请求超时」,不能写死 330 秒。
+        setAiRequestBudget(data.timeoutMs);
       })
       .catch(() => {
         /* AI is optional — silently hide the helpers */
@@ -279,25 +286,50 @@ export function PostEditorPage() {
       return;
     }
     setAiBusy(mode);
+    setAiSegments(0);
+    let partialText = '';
+    const baseContent = form.contentMd;
+    const prefix = baseContent.trim() ? `${baseContent.trimEnd()}\n\n` : '';
     try {
-      const { data } = await api.post<{ text: string }>('/ai/generate', {
-        mode,
-        title: form.title.trim(),
-        contentMd: form.contentMd,
-      });
-      const text = data.text.trim();
       if (mode === 'excerpt') {
-        set('excerpt', text);
+        const { data } = await api.post<AiGenerateResult>('/ai/generate', {
+          mode,
+          title: form.title.trim(),
+          contentMd: form.contentMd,
+        });
+        set('excerpt', data.text.trim());
         success('摘要已生成');
-      } else {
-        const next = form.contentMd.trim() ? `${form.contentMd.trimEnd()}\n\n${text}\n` : `${text}\n`;
-        set('contentMd', next);
-        success('正文已生成');
+        return;
       }
+      // 正文拆成多次请求接力生成:每次只请求一段,写完一段先写回编辑器,
+      // 即使中途失败也保留已生成的部分。
+      const result = await generateArticleInSegments({
+        title: form.title.trim(),
+        contentMd: baseContent,
+        onProgress: (text, segment) => {
+          partialText = text;
+          setAiSegments(segment);
+          set('contentMd', `${prefix}${text}`);
+        },
+      });
+      const text = result.text.trim();
+      if (!text) throw new Error('AI 未返回正文，请稍后重试');
+      set('contentMd', `${prefix}${text}\n`);
+      success(
+        result.complete
+          ? `正文已生成（${result.segments} 段）`
+          : `正文已生成 ${result.segments} 段，可能还没写完，请检查后继续`,
+      );
     } catch (err) {
-      error(err instanceof Error ? err.message : 'AI 生成失败');
+      const message = err instanceof Error ? err.message : 'AI 生成失败';
+      if (partialText.trim()) {
+        error(`正文生成中断（已保留 ${partialText.trim().length} 字）：${message}`);
+      } else {
+        error(message);
+      }
     } finally {
       setAiBusy(null);
+      setAiSegments(0);
     }
   };
 
@@ -454,11 +486,11 @@ export function PostEditorPage() {
         type="button"
         disabled={aiBusy !== null}
         onClick={() => void generateAi('content')}
-        title="让 AI 依据标题/要点撰写正文，生成内容会追加到末尾"
+        title="让 AI 分段撰写正文，生成内容会追加到末尾"
         className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-brand transition-colors hover:bg-brand/10 disabled:opacity-60"
       >
         <Icon name="sparkles" size={13} />
-        {aiBusy === 'content' ? '生成中…' : 'AI 生成正文'}
+        {aiBusy === 'content' ? (aiSegments > 0 ? `生成中（${aiSegments} 段）` : '生成中…') : 'AI 生成正文'}
       </button>
     </>
   ) : null;

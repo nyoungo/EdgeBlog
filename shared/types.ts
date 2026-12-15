@@ -936,6 +936,26 @@ export interface AiChatAction {
   tool: string;
   summary: string;
   ok: boolean;
+  /**
+   * 结构化结果:只有需要前端接着处理的工具才带出(目前是 `start_article_draft`
+   * 的草稿 id/标题/写作要求),前端据此启动分多次请求的正文生成。
+   */
+  data?: Record<string, unknown>;
+}
+
+/**
+ * POST /api/ai/generate 的结果。
+ *
+ * 正文改为分段接力生成:每次只返回一段(受本段 token 上限约束),`complete` 表示
+ * 模型是否已自然收尾;前端在 `complete=false` 时把累计文本作为 `partial` 再请求
+ * 下一段,直到写完。摘要仍然是一次请求返回完整结果。
+ */
+export interface AiGenerateResult {
+  text: string;
+  mode: 'excerpt' | 'content';
+  complete: boolean;
+  /** 正文分段序号,从 0 开始;摘要固定为 0。 */
+  index: number;
 }
 
 export interface AiChatResult {

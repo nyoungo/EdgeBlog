@@ -83,6 +83,8 @@ interface ToolOutcome {
   summary: string;
   /** Machine-readable payload returned to the model. */
   data?: unknown;
+  /** 需要前端接着处理的少量结构化结果(目前只有 start_article_draft),不要塞大段正文。 */
+  clientData?: Record<string, unknown>;
 }
 
 interface ToolEntry {
@@ -500,6 +502,14 @@ const getPostSchema = z.object({
   slug: z.string().trim().min(1).max(200).optional(),
 });
 
+const startArticleDraftSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  hint: z.string().trim().max(4000).optional().default(''),
+  excerpt: z.string().trim().max(500).optional(),
+  tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
+  coverUrl: z.string().trim().max(1000).optional(),
+});
+
 const createPostSchema = z.object({
   title: z.string().trim().min(1).max(200),
   contentMd: z.string().max(500_000).optional().default(''),
@@ -792,6 +802,71 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       return {
         summary: `创建文章《${args.title}》（${args.status === 'published' ? '已发布' : '草稿'}）`,
         data: { id, slug, title: args.title, status: args.status, url: `/posts/${slug}` },
+      };
+    },
+  ),
+
+  start_article_draft: makeTool(
+    {
+      type: 'function',
+      function: {
+        name: 'start_article_draft',
+        description:
+          '为「写一篇长文章」创建空草稿：正文会由前端分多次请求接力生成，不要在本工具里写正文。title 必填；hint 写清主题、结构、语气、字数等要求。',
+        parameters: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: '文章标题。' },
+            hint: { type: 'string', description: '写作要求 / 提纲 / 字数；会作为分段生成的依据。' },
+            excerpt: { type: 'string', description: '可选摘要。' },
+            tags: {
+              type: 'array',
+              items: { type: 'string' },
+              description: '标签名称列表，会自动创建不存在的标签。',
+            },
+            coverUrl: { type: 'string', description: '可选封面图 URL。' },
+          },
+          required: ['title'],
+        },
+      },
+    },
+    startArticleDraftSchema,
+    async ({ env, user }, args) => {
+      if (!user) throw AppError.badRequest('该操作需要登录用户身份,当前流程没有可用账号');
+      const slug = await uniqueSlug(env, args.title, null);
+      const result = await run(
+        env,
+        `INSERT INTO posts
+           (slug, title, excerpt, content_md, cover_url, status, published_at,
+            meta_title, meta_description, og_image, word_count, featured, author_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        slug,
+        args.title,
+        args.excerpt?.trim() ?? '',
+        '',
+        args.coverUrl ?? null,
+        'draft',
+        resolvePublishedAt('draft', null),
+        null,
+        null,
+        null,
+        0,
+        0,
+        user.id,
+      );
+      const id = Number(result.meta.last_row_id);
+      if (args.tags) await setPostTags(env, id, await resolveTagIds(env, args.tags));
+
+      return {
+        summary: `创建草稿《${args.title}》，正文将分段生成`,
+        data: {
+          id,
+          slug,
+          title: args.title,
+          url: `/posts/${slug}`,
+          generating: true,
+        },
+        clientData: { postId: id, slug, title: args.title, hint: args.hint ?? '' },
       };
     },
   ),
@@ -1713,6 +1788,7 @@ function buildSystemPrompt(context?: AiChatContext): string {
     '12. 读取网页失败（登录墙、纯脚本渲染、非网页资源）时如实说明原因，不要猜造页面内容；搜索无结果时也如实说明，不要编造结果。',
     '13. 图片要满足公众号限制（jpg/png、单张 < 1MB、宽度 ≤ 1440）时，直接用 compress_image_from_url 传图片原始地址，一步完成压缩入库；不要先用 upload_media_from_url 传原图再压缩替换。',
     '14. 需要凭空创作图片（配图、封面、插画）时用 generate_image；用户没要求就不要批量生图，一次只生成必要数量，避免浪费额度。',
+    '15. 用户要求写一篇博客文章、长文或草稿时，调用 start_article_draft（只传标题、写作要求和可选摘要/标签）创建空草稿即可，不要用 create_post 在一次调用里写完整长文——正文字数多会超时，前端会在草稿创建好后分多次请求接力生成正文。只有用户已给出完整正文，或只是要建一篇空文章时，才用 create_post 传 contentMd。',
   );
   return lines.join('\n');
 }
@@ -1796,7 +1872,12 @@ async function executeTool(
 
   try {
     const outcome = await entry.execute(ctx, args);
-    actions.push({ tool: call.name, summary: outcome.summary, ok: true });
+    actions.push({
+      tool: call.name,
+      summary: outcome.summary,
+      ok: true,
+      ...(outcome.clientData ? { data: outcome.clientData } : {}),
+    });
     return { ok: true, summary: outcome.summary, data: outcome.data };
   } catch (err) {
     const message = err instanceof Error ? err.message : '工具执行失败';
@@ -1841,7 +1922,12 @@ interface ToolLoopOptions {
   maxRounds: number;
   /** 单次取数调用的超时;省略用「AI 设置」里的 `timeoutMs`。 */
   timeoutMs?: number;
-  /** 整体预算(毫秒):耗尽后停止取数、直接成文,避免占满 Cron 墙钟。 */
+  /**
+   * 整体预算(毫秒):耗尽后停止取数、直接成文。
+   *
+   * 这个值是「整个回合」的上限,所以要能盖住成文轮——调用方通常传
+   * 「AI 设置」里的 `timeoutMs`,让前端总能在自己的等待上限前拿到结果。
+   */
   budgetMs?: number;
   /** 允许调用工具的轮数;之后的轮次收回工具。省略 = 每轮都可以调用。 */
   toolRounds?: number;
@@ -1856,6 +1942,23 @@ interface ToolLoopOptions {
    * 实测 4 页 × 3000 字约 3.5 分钟,继续放大就会顶到流式上限。
    */
   maxToolResultChars?: number;
+}
+
+/**
+ * 整体预算里留给「成文」的份额。
+ *
+ * 取数轮把预算花光时,最后一轮就没有时间输出正文,用户只会拿到一句超时;
+ * 至少留 40%(45 秒起、180 秒封顶)给成文轮。
+ */
+function reserveForFinal(budgetMs: number | undefined): number {
+  if (budgetMs === undefined) return 0;
+  return Math.min(180_000, Math.max(45_000, Math.round(budgetMs * 0.4)));
+}
+
+/** 超时类错误:工具已经产生副作用时,用「已执行的操作」收尾比抛错更有用。 */
+function isTimeoutFailure(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : '';
+  return /超时|没有新内容|中断/.test(message);
 }
 
 /** 取数结束、要求模型直接成文时插入的一句提示。 */
@@ -1891,6 +1994,12 @@ async function runToolLoop(
     if (options.budgetMs === undefined) return undefined;
     return Math.max(0, options.budgetMs - (Date.now() - startedAt));
   };
+  /** 取数轮能用的剩余时间:先扣掉成文轮要用的份额。 */
+  const finalReserve = reserveForFinal(options.budgetMs);
+  const remainingForTools = (): number | undefined => {
+    const remaining = remainingBudget();
+    return remaining === undefined ? undefined : Math.max(0, remaining - finalReserve);
+  };
 
   /**
    * 本次调用的实际超时 = min(「AI 设置」的值, 调用方给的上限, 预算剩余)。
@@ -1899,14 +2008,13 @@ async function runToolLoop(
    * 不能反过来把用户配置的超时撑大。
    */
   const configuredTimeout = (await readAiSettings(ctx.env)).timeoutMs;
-  const capTimeout = (limit?: number): number => {
-    const remaining = remainingBudget();
+  const capTimeout = (limit: number | undefined, remaining: number | undefined): number => {
     const ceiling = limit === undefined ? configuredTimeout : Math.min(configuredTimeout, limit);
     return remaining === undefined ? ceiling : Math.min(ceiling, remaining);
   };
-  const toolCallTimeout = (): number => capTimeout(options.timeoutMs);
+  const toolCallTimeout = (): number => capTimeout(options.timeoutMs, remainingForTools());
   const finalCallTimeout = (): number =>
-    capTimeout(streamFinal ? options.streamTimeoutMs : options.timeoutMs);
+    capTimeout(streamFinal ? options.streamTimeoutMs : options.timeoutMs, remainingBudget());
 
   const finalize = (reply: string): AgentLoopResult => ({
     reply: reply.trim() || fallbackReply(actions),
@@ -1921,15 +2029,27 @@ async function runToolLoop(
       messages.push({ role: 'user', content: FINAL_ANSWER_HINT });
       hinted = true;
     }
-    const text = streamFinal
-      ? await aiChatStream(ctx.env, messages, { timeoutMs: finalCallTimeout() })
-      : (await aiChatComplete(ctx.env, messages, undefined, finalCallTimeout())).text;
-    return finalize(text);
+    try {
+      const text = streamFinal
+        ? await aiChatStream(ctx.env, messages, { timeoutMs: finalCallTimeout() })
+        : (await aiChatComplete(ctx.env, messages, undefined, finalCallTimeout())).text;
+      return finalize(text);
+    } catch (err) {
+      // 工具已经改过数据时,「已执行 N 项操作」比一句「请求超时」有用得多:
+      // 用户能据此去文章/媒体列表确认结果,而不是以为整轮都失败了。
+      if (actions.length > 0 && isTimeoutFailure(err)) {
+        const ok = actions.filter((action) => action.ok).length;
+        return finalize(
+          `生成回复超时，已执行 ${ok}/${actions.length} 项操作；可在「AI 设置」里调大请求超时后重试。`,
+        );
+      }
+      throw err;
+    }
   };
 
   for (let round = 0; round < maxRounds; round++) {
     const remaining = remainingBudget();
-    if (remaining !== undefined && remaining <= 0) break;
+    if (remaining !== undefined && remaining <= finalReserve) break;
     if (round >= toolRounds) return write();
 
     const completion = await aiChatComplete(ctx.env, messages, tools, toolCallTimeout());
@@ -1976,6 +2096,7 @@ export async function runAiAgent(
   user: SessionUser,
   history: AiChatMessage[],
   context?: AiChatContext,
+  options: { budgetMs?: number } = {},
 ): Promise<AiChatResult> {
   const clean = history
     .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.content.trim())
@@ -1996,7 +2117,10 @@ export async function runAiAgent(
     ...clean,
   ];
   const tools = Object.values(TOOL_ENTRIES).map((entry) => entry.definition);
-  const { reply, actions } = await runToolLoop(ctx, messages, tools, { maxRounds: MAX_ROUNDS });
+  const { reply, actions } = await runToolLoop(ctx, messages, tools, {
+    maxRounds: MAX_ROUNDS,
+    budgetMs: options.budgetMs,
+  });
   return { reply, actions };
 }
 

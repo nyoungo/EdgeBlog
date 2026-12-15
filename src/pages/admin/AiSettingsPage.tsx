@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AiImageProvider, AiSettingsView, AiProvider } from '@shared/types';
 import { AI_DEFAULTS } from '@shared/settings-defaults';
-import { api } from '../../lib/api';
+import { api, setAiRequestBudget } from '../../lib/api';
 import { useDocumentTitle } from '../../hooks';
 import { useSettings } from '../../providers/SettingsProvider';
 import { useToast } from '../../providers/ToastProvider';
@@ -142,6 +142,7 @@ export function AiSettingsPage() {
         setHasMonidApiKey(data.hasMonidApiKey);
         setHasImageApiKey(data.hasImageApiKey);
         setBindingAvailable(data.bindingAvailable);
+        setAiRequestBudget(data.timeoutMs);
       } catch (err) {
         if (!cancelled) toastError(err instanceof Error ? err.message : '加载 AI 设置失败');
       } finally {
@@ -215,6 +216,7 @@ export function AiSettingsPage() {
       setHasMonidApiKey(data.hasMonidApiKey);
       setHasImageApiKey(data.hasImageApiKey);
       setBindingAvailable(data.bindingAvailable);
+      setAiRequestBudget(data.timeoutMs);
       setApiKey('');
       setClearKey(false);
       setMonidKey('');

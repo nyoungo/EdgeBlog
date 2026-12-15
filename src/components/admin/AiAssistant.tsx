@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { AiChatAction, AiChatContext, AiChatMessage, AiChatResult, AiSettingsView, MediaItem } from '@shared/types';
-import { api, uploadMedia } from '../../lib/api';
+import { api, setAiRequestBudget, uploadMedia } from '../../lib/api';
+import { generateArticleInSegments } from '../../lib/ai-article';
 import { cn } from '../../lib/utils';
 import { Icon } from '../ui/icons';
 import { Spinner } from '../ui/Feedback';
@@ -19,6 +20,9 @@ interface ChatBubble {
   content: string;
   actions?: AiChatAction[];
   error?: boolean;
+  /** 分段生成正文的草稿;有值时气泡下方显示「打开文章草稿」。 */
+  postId?: number;
+  slug?: string;
 }
 
 function clampPosition(x: number, y: number): { x: number; y: number } {
@@ -116,6 +120,7 @@ export function AiAssistant() {
     try {
       const { data } = await api.get<AiSettingsView>('/ai/settings');
       setReady(data.ready);
+      setAiRequestBudget(data.timeoutMs);
     } catch {
       setReady(false);
     }
@@ -213,6 +218,84 @@ export function AiAssistant() {
     if (!drag.moved) setOpen((value) => !value);
   };
 
+  /**
+   * 助手调用 start_article_draft 后,由前端分多次请求接力生成正文并写回草稿。
+   *
+   * 模型只负责建空草稿和给出写作要求,长文正文不再塞进 /ai/chat 一个请求里。
+   */
+  const generateDraft = async (task: { postId: number; slug: string; title: string; hint: string }) => {
+    const bubbleId = nextId();
+    setBubbles((prev) => [
+      ...prev,
+      {
+        id: bubbleId,
+        role: 'assistant',
+        content: `正在生成《${task.title}》正文…`,
+        postId: task.postId,
+        slug: task.slug,
+      },
+    ]);
+    let partialText = '';
+    try {
+      const result = await generateArticleInSegments({
+        title: task.title,
+        hint: task.hint,
+        onProgress: (text, segment) => {
+          partialText = text;
+          setBubbles((prev) =>
+            prev.map((bubble) =>
+              bubble.id === bubbleId
+                ? {
+                    ...bubble,
+                    content: `正在生成《${task.title}》正文…（已写 ${text.trim().length} 字，第 ${segment} 段）`,
+                  }
+                : bubble,
+            ),
+          );
+        },
+      });
+      const text = result.text.trim();
+      if (!text) throw new Error('AI 未返回正文');
+      await api.put(`/posts/${task.postId}`, { contentMd: text });
+      setBubbles((prev) =>
+        prev.map((bubble) =>
+          bubble.id === bubbleId
+            ? {
+                ...bubble,
+                content: result.complete
+                  ? `《${task.title}》草稿已生成（${text.length} 字，${result.segments} 段）。`
+                  : `《${task.title}》已生成 ${result.segments} 段（${text.length} 字），可能还没写完，已保存到草稿。`,
+              }
+            : bubble,
+        ),
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '生成失败';
+      let kept = false;
+      if (partialText.trim()) {
+        try {
+          await api.put(`/posts/${task.postId}`, { contentMd: partialText.trim() });
+          kept = true;
+        } catch {
+          /* 保存也失败时按未保留处理 */
+        }
+      }
+      setBubbles((prev) =>
+        prev.map((bubble) =>
+          bubble.id === bubbleId
+            ? {
+                ...bubble,
+                content: kept
+                  ? `《${task.title}》正文生成中断，已保存已写的 ${partialText.trim().length} 字：${message}`
+                  : `《${task.title}》正文生成失败：${message}`,
+                error: true,
+              }
+            : bubble,
+        ),
+      );
+    }
+  };
+
   /* -------------------------------------------------------------- sending */
 
   const send = async () => {
@@ -247,6 +330,17 @@ export function AiAssistant() {
         ...prev,
         { id: nextId(), role: 'assistant', content: data.reply, actions: data.actions },
       ]);
+      // 助手只创建了空草稿:正文交给前端分段接力生成,别在 /ai/chat 里一次写完。
+      const drafts = data.actions
+        .filter((action) => action.ok && action.tool === 'start_article_draft' && action.data)
+        .map((action) => ({
+          postId: Number(action.data?.postId),
+          slug: String(action.data?.slug ?? ''),
+          title: String(action.data?.title ?? ''),
+          hint: String(action.data?.hint ?? ''),
+        }))
+        .filter((task) => Number.isInteger(task.postId) && task.postId > 0 && task.title);
+      for (const task of drafts) void generateDraft(task);
     } catch (err) {
       setBubbles((prev) => [
         ...prev,
@@ -400,6 +494,16 @@ export function AiAssistant() {
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {bubble.postId && !bubble.error && (
+                    <Link
+                      to={`/admin/posts/${bubble.slug || bubble.postId}`}
+                      onClick={() => setOpen(false)}
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline"
+                    >
+                      <Icon name="fileText" size={13} />
+                      打开文章草稿
+                    </Link>
                   )}
                 </div>
               </div>

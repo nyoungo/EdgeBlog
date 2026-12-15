@@ -758,23 +758,38 @@ interface StreamOutcome {
 /**
  * 读完一整条 SSE 文本流并拼成字符串。
  *
+ * `startedAt` 是**整个请求**的开始时刻,不是开始读流的时刻:`aiChatStream` 等待
+ * 首个分片的时间也要计入同一个预算,否则「等 90s 才出字 + 再流 300s」会超过
+ * 前端等待上限,用户只看到笼统的「请求超时」。
+ *
  * `timeoutMs` 是整体上限,`idleMs` 是分片静默上限:推理模型在输出正文前会先流
  * reasoning 分片,那些分片同样会刷新静默计时,所以不会把「想得久」误判成卡死。
  */
 async function readTextStream(
   stream: ReadableStream,
-  options: { timeoutMs: number; idleMs: number; label: string },
+  options: { startedAt: number; timeoutMs: number; idleMs: number; label: string },
 ): Promise<StreamOutcome> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
-  const startedAt = Date.now();
-  const waitBudget = (): number => {
-    const elapsed = Date.now() - startedAt;
-    if (elapsed >= options.timeoutMs) {
-      const seconds = Math.round(options.timeoutMs / 1000);
-      throw AppError.upstream(`${options.label} 流式输出超时（已等待 ${seconds}s），请稍后重试`);
+  const deadline = options.startedAt + options.timeoutMs;
+  const timeoutMessage = (): string => {
+    const seconds = Math.round(options.timeoutMs / 1000);
+    return `${options.label} 流式输出超时（已等待 ${seconds}s），请稍后重试`;
+  };
+  /** 本次 read 最多等多久,以及到点时该报「整体超时」还是「分片静默」。 */
+  const waitBudget = (): { wait: number; message: string } => {
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      throw AppError.upstream(timeoutMessage());
     }
-    return Math.min(options.idleMs, options.timeoutMs - elapsed);
+    if (left <= options.idleMs) {
+      // 剩余预算比静默上限还短:等一下必然撞整体上限,直接按整体超时报。
+      return { wait: left, message: timeoutMessage() };
+    }
+    return {
+      wait: options.idleMs,
+      message: `${options.label} 流式输出中断（${Math.round(options.idleMs / 1000)}s 没有新内容），请稍后重试`,
+    };
   };
 
   let buffer = '';
@@ -824,19 +839,11 @@ async function readTextStream(
 
   try {
     for (;;) {
-      const wait = waitBudget();
+      const { wait, message } = waitBudget();
       let chunk: { done: boolean; value?: Uint8Array };
       try {
         chunk = await new Promise((resolve, reject) => {
-          const timer = setTimeout(
-            () =>
-              reject(
-                AppError.upstream(
-                  `${options.label} 流式输出中断（${Math.round(wait / 1000)}s 没有新内容），请稍后重试`,
-                ),
-              ),
-            wait,
-          );
+          const timer = setTimeout(() => reject(AppError.upstream(message)), wait);
           reader.read().then(
             (value) => {
               clearTimeout(timer);
@@ -861,6 +868,9 @@ async function readTextStream(
           break;
         }
         if (err instanceof AppError) throw err;
+        // 上游连接被整体超时 abort 时,read 抛的是 AbortError:按超时报,
+        // 不要显示成「流式输出失败」这种没法行动的错误。
+        if (isAbortError(err)) throw AppError.upstream(timeoutMessage());
         throw AppError.upstream(
           `${options.label} 流式输出失败：${err instanceof Error ? err.message : '未知错误'}`,
         );
@@ -907,28 +917,54 @@ async function readTextStream(
     }
   }
 
-  return { text: text.trim(), finish };
+  // 不 trim:分段接力生成时,上一段结尾的换行属于正文,不能丢。
+  return { text, finish };
+}
+
+/** 流式结果:除正文外还带回结束原因,调用方据此判断「写完了」还是「被 token 截断」。 */
+export interface AiStreamResult {
+  /** 原始拼接文本(未 trim)。 */
+  text: string;
+  /** 上游返回的 finish_reason(`stop` / `length` / ...),拿不到时为空串。 */
+  finish: string;
+}
+
+export interface AiChatStreamOptions extends AiStreamOptions {
+  /** 覆盖设置里的 max_tokens;分段生成用较小的输出上限把一次请求限制在可预期时长内。 */
+  maxTokens?: number;
 }
 
 /**
- * 流式生成一段正文(不带工具调用),聚合后一次性返回。
+ * 流式生成一段正文,同时返回结束原因。
  *
- * 用途:长文写作。工具循环里的取数轮仍走 `aiChatComplete`(需要结构化的
- * tool_calls),最后一轮成文改用这里,绕开 Workers AI 非流式请求约 120s 的
- * `3046 Request timeout`。
+ * 分段写作靠它区分「自然收尾」与「撞到本段 token 上限」:后者说明文章还没写完,
+ * 前端接着发下一次请求即可,不需要盲猜字数。
  */
-export async function aiChatStream(
+export async function aiChatStreamDetailed(
   env: Env,
   messages: ChatMessage[],
-  options: AiStreamOptions = {},
-): Promise<string> {
+  options: AiChatStreamOptions = {},
+): Promise<AiStreamResult> {
   const ai = await readAiSettings(env);
   if (!ai.enabled) throw AppError.badRequest('AI 功能尚未启用，请先在「AI 设置」中开启');
   if (!ai.model) throw AppError.badRequest('尚未配置 AI 模型名称');
 
   const timeoutMs = options.timeoutMs ?? ai.timeoutMs;
+  const maxTokens =
+    options.maxTokens && options.maxTokens > 0
+      ? Math.min(32_000, Math.max(64, Math.round(options.maxTokens)))
+      : ai.maxTokens;
   // 静默上限不能超过整体上限,否则整体超时永远先到,静默判断形同虚设。
   const idleMs = options.idleTimeoutMs ?? Math.min(STREAM_IDLE_TIMEOUT_MS, timeoutMs);
+  // 整体预算从**进入函数**开始算:等首个分片、读流、解析都在同一个窗口里。
+  // 之前只给 readTextStream 计时,「等 90s 才出字 + 再流 300s」会拖到 390s,
+  // 前端先按 330s 掐断,用户只能看到一句笼统的「请求超时」。
+  const startedAt = Date.now();
+  const remainingMs = (): number => Math.max(0, timeoutMs - (Date.now() - startedAt));
+  const budgetMessage = (): string => {
+    const seconds = Math.round(timeoutMs / 1000);
+    return `AI 输出超过 ${seconds} 秒仍未完成，请稍后重试；持续超时可在「AI 设置」里调大请求超时、换用更快的模型或调小「最大 token」`;
+  };
   const safeMessages = messages.map((message) => ({ ...message, content: message.content ?? '' }));
 
   if (ai.provider === 'cloudflare') {
@@ -945,15 +981,20 @@ export async function aiChatStream(
 
     let stream: unknown;
     try {
+      // 等首个分片的时间也要算进整体预算:预算比静默上限还短时,直接按超时报。
+      const left = remainingMs();
+      if (left <= 0) throw AppError.upstream(budgetMessage());
+      const firstWait = Math.min(idleMs, left);
+      const budgetBound = left <= idleMs;
       stream = await withTimeout(
         runModel(model, {
           messages: safeMessages,
           temperature: ai.temperature,
-          max_tokens: ai.maxTokens,
+          max_tokens: maxTokens,
           stream: true,
         }),
-        idleMs,
-        'Workers AI 长时间未开始输出，请稍后重试',
+        firstWait,
+        budgetBound ? budgetMessage() : 'Workers AI 长时间未开始输出，请稍后重试',
       );
     } catch (err) {
       if (err instanceof AppError) throw err;
@@ -966,15 +1007,16 @@ export async function aiChatStream(
     if (!isReadableStream(stream)) {
       const text = extractAiText(stream);
       if (!text.trim()) throw AppError.upstream(emptyCompletionMessage(model, stream));
-      return text.trim();
+      return { text: text.trim(), finish: finishReasonOf(stream) || 'stop' };
     }
 
     const outcome = await readTextStream(stream, {
+      startedAt,
       timeoutMs,
       idleMs,
       label: `Workers AI（${model}）`,
     });
-    if (outcome.text) return outcome.text;
+    if (outcome.text.trim()) return outcome;
     throw AppError.upstream(
       outcome.finish === 'length'
         ? `Workers AI（${model}）流式输出被截断：token 预算用尽但没有正文，请调大「最大 token」或改用非推理模型`
@@ -988,7 +1030,7 @@ export async function aiChatStream(
   if (!base) throw AppError.badRequest('尚未配置 AI 接口地址（Base URL）');
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), remainingMs());
   try {
     let response: Response;
     try {
@@ -1002,7 +1044,7 @@ export async function aiChatStream(
           model: ai.model,
           messages: safeMessages,
           temperature: ai.temperature,
-          max_tokens: ai.maxTokens,
+          max_tokens: maxTokens,
           stream: true,
         }),
         signal: controller.signal,
@@ -1010,7 +1052,7 @@ export async function aiChatStream(
     } catch (err) {
       throw AppError.upstream(
         err instanceof Error && err.name === 'AbortError'
-          ? 'AI 请求超时，请稍后重试'
+          ? budgetMessage()
           : '无法连接 AI 服务，请检查接口地址',
       );
     }
@@ -1028,11 +1070,12 @@ export async function aiChatStream(
     if (!response.body) throw AppError.upstream('AI 服务未返回可读的流式内容');
 
     const outcome = await readTextStream(response.body, {
+      startedAt,
       timeoutMs,
       idleMs,
       label: ai.model || 'AI 服务',
     });
-    if (outcome.text) return outcome.text;
+    if (outcome.text.trim()) return outcome;
     throw AppError.upstream(
       outcome.finish === 'length'
         ? 'AI 服务流式输出被截断：token 预算用尽但没有正文，请调大「最大 token」或改用非推理模型'
@@ -1041,6 +1084,22 @@ export async function aiChatStream(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * 流式生成一段正文(不带工具调用),聚合后一次性返回。
+ *
+ * 用途:长文写作。工具循环里的取数轮仍走 `aiChatComplete`(需要结构化的
+ * tool_calls),最后一轮成文改用这里,绕开 Workers AI 非流式请求约 120s 的
+ * `3046 Request timeout`。需要知道「是否写完」时用 `aiChatStreamDetailed`。
+ */
+export async function aiChatStream(
+  env: Env,
+  messages: ChatMessage[],
+  options: AiChatStreamOptions = {},
+): Promise<string> {
+  const result = await aiChatStreamDetailed(env, messages, options);
+  return result.text.trim();
 }
 
 interface ModelsResponse {
