@@ -1,8 +1,17 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import type { AiChatContext, AiChatMessage, AiSettings, AiSettingsView } from '@shared/types';
+import type {
+  AiChatContext,
+  AiChatMessage,
+  AiChatStreamEvent,
+  AiGenerateResult,
+  AiGenerateStreamEvent,
+  AiSettings,
+  AiSettingsView,
+} from '@shared/types';
 import { requireAdmin } from '../lib/auth';
 import {
+  AI_TIMEOUT_MAX_MS,
   aiBindingAvailable,
   aiChatStreamDetailed,
   aiProviderReady,
@@ -155,6 +164,125 @@ function tailChars(text: string, maxChars: number): string {
   return chars.length <= maxChars ? text : chars.slice(-maxChars).join('');
 }
 
+function buildContentMessages(
+  settings: AiSettings,
+  body: { title: string; hint: string; contentMd: string; partial: string },
+): ChatMessage[] {
+  const source = body.contentMd.slice(0, CONTENT_INPUT_LIMIT);
+  const partial = body.partial;
+  const hasPartial = partial.trim().length > 0;
+  const parts: string[] = [];
+  if (body.title) parts.push(`标题：${body.title}`);
+  if (body.hint) parts.push(`要求：${body.hint}`);
+  if (hasPartial) {
+    parts.push(
+      `已写好的正文（只附上末尾 ${CONTENT_PARTIAL_TAIL_CHARS} 字以内，前面的内容已经写好）：\n\n${tailChars(partial, CONTENT_PARTIAL_TAIL_CHARS)}\n\n请紧接着上面的结尾继续写，不要重复已有内容。`,
+    );
+  } else {
+    // 参考内容只在这一篇的第一段带上:后面几段只保留标题/要求/已写部分,
+    // 否则每段都要重读一遍参考资料,请求既慢又费 token。
+    if (source.trim()) parts.push(`参考内容：\n${source}`);
+    parts.push('请开始写作。');
+  }
+  return [
+    { role: 'system', content: `${settings.contentPrompt}\n\n${CONTENT_SEGMENT_DIRECTIVE}` },
+    { role: 'user', content: parts.join('\n\n') },
+  ];
+}
+
+/**
+ * 生成一段正文。推理模型可能把本段预算都用在 reasoning 上(正文为空且
+ * finish_reason=length),这时放大段预算重试一次,而不是把错误甩给用户。
+ */
+async function runContentSegment(
+  c: Context<AppEnv>,
+  messages: ChatMessage[],
+  onDelta?: (delta: { text?: string; reasoning?: string }) => void,
+) {
+  let forwardReasoning = true;
+  const guardedOnDelta = onDelta
+    ? (delta: { text?: string; reasoning?: string }) => {
+        // 第一次因预算耗尽被截断重试时,思考文本已经在上一轮推过一遍,别再重复。
+        if (delta.reasoning && !forwardReasoning) return;
+        onDelta(delta);
+      }
+    : undefined;
+  const run = (maxTokens: number) =>
+    aiChatStreamDetailed(c.env, messages, { maxTokens, onDelta: guardedOnDelta });
+  try {
+    return await run(CONTENT_SEGMENT_TOKENS);
+  } catch (err) {
+    if (err instanceof AppError && /被截断/.test(err.message)) {
+      forwardReasoning = false;
+      return await run(Math.min(32_000, CONTENT_SEGMENT_TOKENS * 4));
+    }
+    throw err;
+  }
+}
+
+/** 流式响应每 15 秒发一次注释心跳,避免长时间没有数据时被代理/边缘当成卡死断开。 */
+const SSE_HEARTBEAT_MS = 15_000;
+
+/**
+ * 通用的 SSE 响应:立即返回响应头,把任务里发出的每个事件写成一行 `data: <JSON>`,
+ * 每 15 秒补一条 `: ping` 心跳。任务抛错时补一条 `{type:'error'}` 再关闭流。
+ */
+function sseResponse<T extends { type: string }>(
+  c: Context<AppEnv>,
+  run: (send: (event: T) => void) => Promise<void>,
+): Response {
+  const encoder = new TextEncoder();
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  let closed = false;
+
+  const write = (chunk: string): void => {
+    if (closed) return;
+    writer.write(encoder.encode(chunk)).catch(() => {
+      closed = true;
+    });
+  };
+  const send = (event: T): void => {
+    write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+
+  const heartbeat = setInterval(() => write(': ping\n\n'), SSE_HEARTBEAT_MS);
+
+  const task = (async () => {
+    try {
+      await run(send);
+    } catch (err) {
+      send({
+        type: 'error',
+        message: err instanceof Error ? err.message : '生成失败，请稍后重试',
+      } as unknown as T);
+    } finally {
+      clearInterval(heartbeat);
+      closed = true;
+      try {
+        await writer.close();
+      } catch {
+        // 客户端已断开时流可能已经关闭,忽略。
+      }
+    }
+  })();
+
+  try {
+    c.executionCtx.waitUntil(task);
+  } catch {
+    // 某些本地/测试环境没有 executionCtx;任务本身仍会在后台继续运行并写流。
+  }
+
+  return new Response(readable, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store, no-transform',
+      'x-accel-buffering': 'no',
+    },
+  });
+}
+
 /** Admin: generate an excerpt, or one segment of a full article (multi-request relay). */
 aiRoutes.post('/generate', async (c) => {
   // 分段接力会让一次「生成正文」变成多次请求(约 2–8 次),额度按请求次数算,
@@ -184,47 +312,57 @@ aiRoutes.post('/generate', async (c) => {
     return ok(c, { text, mode: 'excerpt', complete: true, index: 0 });
   }
 
-  const partial = body.partial;
-  const hasPartial = partial.trim().length > 0;
-  const parts: string[] = [];
-  if (body.title) parts.push(`标题：${body.title}`);
-  if (body.hint) parts.push(`要求：${body.hint}`);
-  if (hasPartial) {
-    parts.push(
-      `已写好的正文（只附上末尾 ${CONTENT_PARTIAL_TAIL_CHARS} 字以内，前面的内容已经写好）：\n\n${tailChars(partial, CONTENT_PARTIAL_TAIL_CHARS)}\n\n请紧接着上面的结尾继续写，不要重复已有内容。`,
-    );
-  } else {
-    // 参考内容只在这一篇的第一段带上:后面几段只保留标题/要求/已写部分,
-    // 否则每段都要重读一遍参考资料,请求既慢又费 token。
-    if (source.trim()) parts.push(`参考内容：\n${source}`);
-    parts.push('请开始写作。');
-  }
-
-  const messages: ChatMessage[] = [
-    { role: 'system', content: `${settings.contentPrompt}\n\n${CONTENT_SEGMENT_DIRECTIVE}` },
-    { role: 'user', content: parts.join('\n\n') },
-  ];
-
-  // 推理模型可能把本段预算都用在 reasoning 上(正文为空且 finish_reason=length),
-  // 这时放大小段预算重试一次,而不是把错误甩给用户。
-  let outcome;
-  try {
-    outcome = await aiChatStreamDetailed(c.env, messages, { maxTokens: CONTENT_SEGMENT_TOKENS });
-  } catch (err) {
-    if (err instanceof AppError && /被截断/.test(err.message)) {
-      outcome = await aiChatStreamDetailed(c.env, messages, {
-        maxTokens: Math.min(32_000, CONTENT_SEGMENT_TOKENS * 4),
-      });
-    } else {
-      throw err;
-    }
-  }
+  const messages = buildContentMessages(settings, {
+    title: body.title,
+    hint: body.hint,
+    contentMd: body.contentMd,
+    partial: body.partial,
+  });
+  const outcome = await runContentSegment(c, messages);
   return ok(c, {
     text: outcome.text,
     mode: 'content',
     // 只有撞到本段 token 上限才需要前端接着请求下一段;自然收尾就是整篇写完了。
     complete: outcome.finish !== 'length',
     index: body.index,
+  });
+});
+
+/**
+ * Admin: stream one segment of an article (thinking + content deltas).
+ *
+ * 与 /generate 的 content 模式等价,只是改走 SSE:响应头立刻返回,长段生成不会
+ * 撞上代理读超时;推理模型的思考过程也能接到前端气泡里实时显示。
+ */
+aiRoutes.post('/generate/stream', async (c) => {
+  await limitUpstream(c, 'generate', 60, 300);
+  const body = await parseJson(c, generateSchema);
+  if (body.mode !== 'content') {
+    throw AppError.badRequest('只有正文生成支持流式输出');
+  }
+  if (!body.title && !body.hint) {
+    throw AppError.badRequest('请先填写标题或写作要求，再生成正文');
+  }
+  const settings = await readAiSettings(c.env);
+  const messages = buildContentMessages(settings, {
+    title: body.title,
+    hint: body.hint,
+    contentMd: body.contentMd,
+    partial: body.partial,
+  });
+
+  return sseResponse<AiGenerateStreamEvent>(c, async (send) => {
+    const outcome = await runContentSegment(c, messages, (delta) => {
+      if (delta.reasoning) send({ type: 'thinking', text: delta.reasoning });
+      if (delta.text) send({ type: 'content', text: delta.text });
+    });
+    const result: AiGenerateResult = {
+      text: outcome.text,
+      mode: 'content',
+      complete: outcome.finish !== 'length',
+      index: body.index,
+    };
+    send({ type: 'done', result });
   });
 });
 
@@ -311,4 +449,37 @@ aiRoutes.post('/chat', async (c) => {
   const settings = await readAiSettings(c.env);
   const result = await runAiAgent(c.env, user, messages, context, { budgetMs: settings.timeoutMs });
   return ok(c, result);
+});
+
+/**
+ * Admin: one turn of the floating assistant, streamed as SSE.
+ *
+ * 非流式 /chat 要等整轮工具循环跑完才返回:推理模型思考久或工具耗时一叠加,
+ * 很容易顶到 Cloudflare 代理读超时(524),界面上也全程只有「正在思考…」。
+ * 这里立即返回响应头,把阶段提示、思考分片、正文分片与工具结果逐条推给前端,
+ * 最终再发一条 done 事件与 /chat 的返回结构保持一致。
+ */
+aiRoutes.post('/chat/stream', async (c) => {
+  await limitUpstream(c, 'chat', 30, 300);
+  const user = c.get('user');
+  if (!user) throw AppError.unauthorized();
+
+  const body = await parseJson(c, chatSchema);
+  const messages: AiChatMessage[] = body.messages.map((message) => ({
+    role: message.role,
+    content: message.content,
+  }));
+  const context: AiChatContext | undefined = body.context;
+  const settings = await readAiSettings(c.env);
+  // 「请求超时」是单次模型调用的上限;一轮助手对话可能有取数轮 + 成文轮。
+  // 流式响应不受代理读超时限制,总预算给单次上限的 2 倍(仍封顶 15 分钟)。
+  const budgetMs = Math.min(AI_TIMEOUT_MAX_MS, settings.timeoutMs * 2);
+
+  return sseResponse<AiChatStreamEvent>(c, async (send) => {
+    const result = await runAiAgent(c.env, user, messages, context, {
+      budgetMs,
+      onEvent: (event) => send(event),
+    });
+    send({ type: 'done', result });
+  });
 });

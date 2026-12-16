@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import type { AiChatAction, AiChatContext, AiChatMessage, AiChatResult, AiSettingsView, MediaItem } from '@shared/types';
+import type { AiChatAction, AiChatContext, AiChatMessage, AiSettingsView, MediaItem } from '@shared/types';
 import { api, setAiRequestBudget, uploadMedia } from '../../lib/api';
 import { generateArticleInSegments } from '../../lib/ai-article';
+import { streamAiChat } from '../../lib/ai-chat';
 import { cn } from '../../lib/utils';
 import { Icon } from '../ui/icons';
 import { Spinner } from '../ui/Feedback';
@@ -18,11 +19,40 @@ interface ChatBubble {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** 推理模型的思考内容(流式累计)。 */
+  thinking?: string;
+  /** 生成过程中的阶段提示(正在理解、正在执行工具…)。 */
+  status?: string;
+  /** 该气泡仍在流式生成中。 */
+  streaming?: boolean;
   actions?: AiChatAction[];
   error?: boolean;
   /** 分段生成正文的草稿;有值时气泡下方显示「打开文章草稿」。 */
   postId?: number;
   slug?: string;
+}
+
+/** 可折叠的思考过程块:生成中默认展开,结束后可收起。 */
+function ThinkingBlock({ text, streaming }: { text: string; streaming: boolean }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="mb-2 overflow-hidden rounded-lg border border-border/70 bg-surface/60">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] font-medium text-muted transition-colors hover:text-fg"
+      >
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
+        <span>{streaming ? '思考中…' : '思考过程'}</span>
+        <span className="ml-auto font-normal text-faint">{text.length} 字</span>
+      </button>
+      {open && (
+        <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-t border-border/60 px-2 py-1.5 text-[11px] leading-relaxed text-muted">
+          {text}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function clampPosition(x: number, y: number): { x: number; y: number } {
@@ -67,7 +97,8 @@ function loadChat(): ChatBubble[] {
           (item as ChatBubble).role !== undefined &&
           typeof (item as ChatBubble).content === 'string',
       )
-      .slice(-40);
+      .slice(-40)
+      .map((item) => ({ ...item, streaming: false, status: undefined }));
   } catch {
     return [];
   }
@@ -108,6 +139,7 @@ export function AiAssistant() {
   const fileRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const nextId = () => {
     idRef.current += 1;
@@ -230,45 +262,54 @@ export function AiAssistant() {
       {
         id: bubbleId,
         role: 'assistant',
-        content: `正在生成《${task.title}》正文…`,
+        content: '',
+        thinking: '',
+        status: `正在生成《${task.title}》正文…`,
+        streaming: true,
         postId: task.postId,
         slug: task.slug,
       },
     ]);
+    const patchBubble = (patch: (bubble: ChatBubble) => ChatBubble) => {
+      setBubbles((prev) => prev.map((bubble) => (bubble.id === bubbleId ? patch(bubble) : bubble)));
+    };
     let partialText = '';
     try {
       const result = await generateArticleInSegments({
         title: task.title,
         hint: task.hint,
+        onThinking: (delta) => {
+          patchBubble((bubble) => ({ ...bubble, thinking: (bubble.thinking ?? '') + delta }));
+        },
+        onDelta: (text, segment) => {
+          partialText = text;
+          patchBubble((bubble) => ({
+            ...bubble,
+            // 实时显示正在写的正文,并保留阶段提示在下方。
+            content: text,
+            status: `正在生成《${task.title}》正文…（已写 ${text.trim().length} 字，第 ${segment} 段）`,
+          }));
+        },
         onProgress: (text, segment) => {
           partialText = text;
-          setBubbles((prev) =>
-            prev.map((bubble) =>
-              bubble.id === bubbleId
-                ? {
-                    ...bubble,
-                    content: `正在生成《${task.title}》正文…（已写 ${text.trim().length} 字，第 ${segment} 段）`,
-                  }
-                : bubble,
-            ),
-          );
+          patchBubble((bubble) => ({
+            ...bubble,
+            content: text,
+            status: `正在生成《${task.title}》正文…（已写 ${text.trim().length} 字，第 ${segment} 段）`,
+          }));
         },
       });
       const text = result.text.trim();
       if (!text) throw new Error('AI 未返回正文');
       await api.put(`/posts/${task.postId}`, { contentMd: text });
-      setBubbles((prev) =>
-        prev.map((bubble) =>
-          bubble.id === bubbleId
-            ? {
-                ...bubble,
-                content: result.complete
-                  ? `《${task.title}》草稿已生成（${text.length} 字，${result.segments} 段）。`
-                  : `《${task.title}》已生成 ${result.segments} 段（${text.length} 字），可能还没写完，已保存到草稿。`,
-              }
-            : bubble,
-        ),
-      );
+      patchBubble((bubble) => ({
+        ...bubble,
+        content: result.complete
+          ? `《${task.title}》草稿已生成（${text.length} 字，${result.segments} 段）。`
+          : `《${task.title}》已生成 ${result.segments} 段（${text.length} 字），可能还没写完，已保存到草稿。`,
+        status: undefined,
+        streaming: false,
+      }));
     } catch (err) {
       const message = err instanceof Error ? err.message : '生成失败';
       let kept = false;
@@ -280,19 +321,15 @@ export function AiAssistant() {
           /* 保存也失败时按未保留处理 */
         }
       }
-      setBubbles((prev) =>
-        prev.map((bubble) =>
-          bubble.id === bubbleId
-            ? {
-                ...bubble,
-                content: kept
-                  ? `《${task.title}》正文生成中断，已保存已写的 ${partialText.trim().length} 字：${message}`
-                  : `《${task.title}》正文生成失败：${message}`,
-                error: true,
-              }
-            : bubble,
-        ),
-      );
+      patchBubble((bubble) => ({
+        ...bubble,
+        content: kept
+          ? `《${task.title}》正文生成中断，已保存已写的 ${partialText.trim().length} 字：${message}`
+          : `《${task.title}》正文生成失败：${message}`,
+        status: undefined,
+        streaming: false,
+        error: true,
+      }));
     }
   };
 
@@ -311,27 +348,65 @@ export function AiAssistant() {
     const content = parts.join('\n\n');
 
     const userBubble: ChatBubble = { id: nextId(), role: 'user', content };
+    const assistantId = nextId();
     const history = [...bubbles, userBubble];
-    setBubbles(history);
+    setBubbles([
+      ...history,
+      { id: assistantId, role: 'assistant', content: '', thinking: '', status: '正在连接…', streaming: true },
+    ]);
     setInput('');
     setAttachments([]);
     setSending(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const patchAssistant = (patch: (bubble: ChatBubble) => ChatBubble) => {
+      setBubbles((prev) => prev.map((bubble) => (bubble.id === assistantId ? patch(bubble) : bubble)));
+    };
+
     try {
       const messages: AiChatMessage[] = history
-        .filter((bubble) => !bubble.error)
+        .filter((bubble) => !bubble.error && bubble.content.trim())
         .slice(-20)
         .map((bubble) => ({ role: bubble.role, content: bubble.content.slice(0, 8000) }));
-      const { data } = await api.post<AiChatResult>('/ai/chat', {
-        messages,
-        context: contextFromPath(location.pathname),
-      });
-      setBubbles((prev) => [
-        ...prev,
-        { id: nextId(), role: 'assistant', content: data.reply, actions: data.actions },
-      ]);
+      const result = await streamAiChat(
+        { messages, context: contextFromPath(location.pathname) },
+        {
+          signal: controller.signal,
+          onEvent: (event) => {
+            if (event.type === 'phase') {
+              patchAssistant((bubble) => ({ ...bubble, status: event.phase }));
+            } else if (event.type === 'thinking') {
+              patchAssistant((bubble) => ({
+                ...bubble,
+                status: undefined,
+                thinking: (bubble.thinking ?? '') + event.text,
+              }));
+            } else if (event.type === 'content') {
+              patchAssistant((bubble) => ({
+                ...bubble,
+                status: undefined,
+                content: bubble.content + event.text,
+              }));
+            } else if (event.type === 'action') {
+              patchAssistant((bubble) => ({
+                ...bubble,
+                actions: [...(bubble.actions ?? []), event.action],
+              }));
+            }
+          },
+        },
+      );
+      patchAssistant((bubble) => ({
+        ...bubble,
+        // 流式时已累计了正文(可能包含工具调用前的过渡语);为空才退回最终结果。
+        content: bubble.content.trim() ? bubble.content : result.reply,
+        actions: result.actions.length > 0 ? result.actions : bubble.actions,
+        status: undefined,
+        streaming: false,
+      }));
       // 助手只创建了空草稿:正文交给前端分段接力生成,别在 /ai/chat 里一次写完。
-      const drafts = data.actions
+      const drafts = result.actions
         .filter((action) => action.ok && action.tool === 'start_article_draft' && action.data)
         .map((action) => ({
           postId: Number(action.data?.postId),
@@ -342,16 +417,25 @@ export function AiAssistant() {
         .filter((task) => Number.isInteger(task.postId) && task.postId > 0 && task.title);
       for (const task of drafts) void generateDraft(task);
     } catch (err) {
-      setBubbles((prev) => [
-        ...prev,
-        {
-          id: nextId(),
-          role: 'assistant',
-          content: err instanceof Error ? err.message : '请求失败，请稍后重试',
-          error: true,
-        },
-      ]);
+      const aborted =
+        controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError');
+      const message = aborted
+        ? '已停止生成。'
+        : err instanceof Error
+          ? err.message
+          : '请求失败，请稍后重试';
+      patchAssistant((bubble) => {
+        const kept = bubble.content.trim();
+        return {
+          ...bubble,
+          content: kept ? `${bubble.content}\n\n${message}` : message,
+          status: undefined,
+          streaming: false,
+          error: aborted ? false : !kept,
+        };
+      });
     } finally {
+      abortRef.current = null;
       setSending(false);
     }
   };
@@ -382,6 +466,8 @@ export function AiAssistant() {
   };
 
   const clearChat = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
     setBubbles([]);
     setInput('');
     setAttachments([]);
@@ -480,7 +566,19 @@ export function AiAssistant() {
                         : 'bg-surface-2 text-fg',
                   )}
                 >
+                  {bubble.thinking && (
+                    <ThinkingBlock text={bubble.thinking} streaming={Boolean(bubble.streaming)} />
+                  )}
+                  {bubble.streaming && !bubble.content && (
+                    <span className="flex items-center gap-2 text-xs text-muted">
+                      <Spinner className="size-3.5" />
+                      {bubble.status || '正在思考…'}
+                    </span>
+                  )}
                   {bubble.content}
+                  {bubble.streaming && bubble.content && (
+                    <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-current align-middle opacity-60" />
+                  )}
                   {bubble.actions && bubble.actions.length > 0 && (
                     <ul className="mt-2 space-y-1 border-t border-fg/10 pt-2 text-xs">
                       {bubble.actions.map((action, index) => (
@@ -509,14 +607,6 @@ export function AiAssistant() {
               </div>
             ))}
 
-            {sending && (
-              <div className="flex justify-start">
-                <div className="flex items-center gap-2 rounded-2xl bg-surface-2 px-3 py-2 text-xs text-muted">
-                  <Spinner className="size-4" />
-                  正在思考…
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="border-t border-border p-2.5">
@@ -575,16 +665,28 @@ export function AiAssistant() {
                 placeholder="输入消息，Enter 发送，Shift+Enter 换行"
                 className="max-h-32 min-h-9 flex-1 resize-none rounded-xl border border-border bg-surface-2/60 px-3 py-2 text-sm text-fg placeholder:text-faint focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
               />
-              <button
-                type="button"
-                onClick={() => void send()}
-                disabled={sending || uploading || (!input.trim() && attachments.length === 0)}
-                title="发送"
-                aria-label="发送"
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-fg transition-opacity hover:opacity-90 disabled:opacity-40"
-              >
-                <Icon name="arrowUp" size={17} />
-              </button>
+              {sending ? (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  title="停止生成"
+                  aria-label="停止生成"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-fg transition-colors hover:bg-danger/15 hover:text-danger"
+                >
+                  <span className="size-3 rounded-[2px] bg-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void send()}
+                  disabled={uploading || (!input.trim() && attachments.length === 0)}
+                  title="发送"
+                  aria-label="发送"
+                  className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-fg transition-opacity hover:opacity-90 disabled:opacity-40"
+                >
+                  <Icon name="arrowUp" size={17} />
+                </button>
+              )}
             </div>
             <p className="mt-1 px-1 text-[10px] text-faint">
               AI 可能出错，执行删除或发布前请确认结果。

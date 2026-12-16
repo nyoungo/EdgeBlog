@@ -7,11 +7,42 @@ interface ReqBody {
   contentMd?: string;
 }
 
-function okResponse(data: unknown): Response {
-  return new Response(JSON.stringify({ ok: true, data }), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
+/** 构造一条 SSE 响应:每个事件写成 `data: <JSON>\n\n`,可按 chunks 拆开推送。 */
+function sseResponse(events: unknown[], split = false): Response {
+  const encoder = new TextEncoder();
+  const payloads = events.map((event) => `data: ${JSON.stringify(event)}\n\n`);
+  if (!split) payloads.push('data: [DONE]\n\n');
+  const pieces = split ? payloads.join('').match(/[\s\S]{1,17}/g) ?? [] : payloads;
+  let index = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (index >= pieces.length) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(encoder.encode(pieces[index]));
+      index += 1;
+    },
   });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+  });
+}
+
+function segmentReply(
+  reply: { text: string; complete: boolean },
+  index: number,
+  thinking = '',
+): unknown[] {
+  const events: unknown[] = [];
+  if (thinking) events.push({ type: 'thinking', text: thinking });
+  if (reply.text) events.push({ type: 'content', text: reply.text });
+  events.push({
+    type: 'done',
+    result: { text: reply.text, mode: 'content', complete: reply.complete, index },
+  });
+  return events;
 }
 
 describe('generateArticleInSegments', () => {
@@ -22,26 +53,35 @@ describe('generateArticleInSegments', () => {
   it('按段接力请求,把已写内容作为 partial,直到 complete', async () => {
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     const bodies: ReqBody[] = [];
+    const urls: string[] = [];
     const replies = [
       { text: '第一段\n', complete: false },
       { text: '\n第二段\n', complete: false },
       { text: '\n收尾。', complete: true },
     ];
     let call = 0;
-    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      urls.push(url);
       bodies.push(JSON.parse(String(init?.body)) as ReqBody);
       const reply = replies[call] ?? { text: '', complete: true };
+      const events = segmentReply(reply, call, call === 0 ? '先列提纲' : '');
       call += 1;
-      return okResponse({ ...reply, mode: 'content', index: call - 1 });
+      // 分片切碎推入,验证跨 chunk 的 SSE 事件解析。
+      return sseResponse(events, call === 1);
     });
 
     const progress: Array<{ text: string; segment: number }> = [];
+    const deltas: Array<{ text: string; segment: number }> = [];
+    const thoughts: Array<{ delta: string; segment: number }> = [];
     const result = await generateArticleInSegments({
       title: '测试标题',
       contentMd: '参考资料',
       onProgress: (text, segment) => progress.push({ text, segment }),
+      onDelta: (text, segment) => deltas.push({ text, segment }),
+      onThinking: (delta, segment) => thoughts.push({ delta, segment }),
     });
 
+    expect(urls.every((url) => url === '/api/ai/generate/stream')).toBe(true);
     expect(result).toEqual({
       text: '第一段\n\n第二段\n\n收尾。',
       complete: true,
@@ -53,14 +93,17 @@ describe('generateArticleInSegments', () => {
     expect(bodies[0]?.contentMd).toBe('参考资料');
     expect(progress).toHaveLength(3);
     expect(progress[2]).toEqual({ text: '第一段\n\n第二段\n\n收尾。', segment: 3 });
+    expect(deltas[0]).toEqual({ text: '第一段\n', segment: 1 });
+    expect(thoughts).toEqual([{ delta: '先列提纲', segment: 1 }]);
   });
 
   it('本段没有产出时停止,避免无限请求', async () => {
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     let call = 0;
     vi.stubGlobal('fetch', async () => {
+      const index = call;
       call += 1;
-      return okResponse({ text: '   ', complete: false, mode: 'content', index: call - 1 });
+      return sseResponse(segmentReply({ text: '   ', complete: false }, index));
     });
 
     const result = await generateArticleInSegments({ title: '空回复' });
@@ -72,7 +115,7 @@ describe('generateArticleInSegments', () => {
   it('到达分段上限后停止并标记未完成', async () => {
     vi.stubGlobal('window', { setTimeout, clearTimeout });
     vi.stubGlobal('fetch', async () =>
-      okResponse({ text: '一段', complete: false, mode: 'content', index: 0 }),
+      sseResponse(segmentReply({ text: '一段', complete: false }, 0)),
     );
 
     const result = await generateArticleInSegments({ title: '上限', maxSegments: 2 });

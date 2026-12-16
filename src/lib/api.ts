@@ -131,6 +131,11 @@ export function setUnauthorizedHandler(handler: ((error: ApiError) => void) | nu
   unauthorizedHandler = handler;
 }
 
+/** 供不走 request() 的调用(如 SSE 流)在收到 401 时同样通知 AuthProvider。 */
+export function notifyUnauthorized(error: ApiError): void {
+  if (error.status === 401) unauthorizedHandler?.(error);
+}
+
 /** Endpoints where a 401 is an expected answer, not a lost session. */
 const AUTH_PROBES = new Set(['/auth/me', '/auth/login']);
 

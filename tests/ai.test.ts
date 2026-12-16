@@ -698,6 +698,78 @@ describe('aiChatStream (cloudflare)', () => {
     expect(result.finish).toBe('length');
   });
 
+  it('流式输出把 reasoning_content 分片交给 onDelta 并累计到 reasoning', async () => {
+    const encoder = new TextEncoder();
+    const frames = [
+      { choices: [{ delta: { reasoning_content: '先想' } }] },
+      { choices: [{ delta: { reasoning_content: '一下' } }] },
+      { choices: [{ delta: { content: '答案' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ];
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+        }
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    const env = fakeEnv({}, { run: async () => stream });
+    const deltas: Array<{ text?: string; reasoning?: string }> = [];
+    const result = await aiChatStreamDetailed(env, [{ role: 'user', content: '你好' }], {
+      onDelta: (delta) => deltas.push(delta),
+    });
+    expect(deltas.filter((d) => d.reasoning).map((d) => d.reasoning)).toEqual(['先想', '一下']);
+    expect(deltas.filter((d) => d.text).map((d) => d.text)).toEqual(['答案']);
+    expect(result.reasoning).toBe('先想一下');
+    expect(result.text).toBe('答案');
+  });
+
+  it('流式分片里的 tool_calls 增量会拼成完整调用,且顶层重复分片不会翻倍', async () => {
+    const encoder = new TextEncoder();
+    const firstFragment = {
+      index: 0,
+      id: 'call_1',
+      function: { name: 'list_posts', arguments: '{"limit":' },
+    };
+    const frames = [
+      // 同一片段同时出现在顶层 tool_calls 与 delta.tool_calls:只能取一份。
+      { tool_calls: [firstFragment], choices: [{ delta: { tool_calls: [firstFragment] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '5}' } }] } }] },
+      { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    ];
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+        }
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    let seenInputs: Record<string, unknown> = {};
+    const env = fakeEnv({}, {
+      run: async (_model: string, inputs: Record<string, unknown>) => {
+        seenInputs = inputs;
+        return stream;
+      },
+    });
+    const tools = [
+      {
+        type: 'function' as const,
+        function: { name: 'list_posts', description: 'list', parameters: {} },
+      },
+    ];
+    const result = await aiChatStreamDetailed(env, [{ role: 'user', content: '看文章' }], { tools });
+    expect(result.text).toBe('');
+    expect(result.toolCalls).toEqual([
+      { id: 'call_1', name: 'list_posts', arguments: '{"limit":5}' },
+    ]);
+    expect(seenInputs.tools).toEqual(tools);
+    expect(seenInputs.tool_choice).toBe('auto');
+  });
+
   it('等待首个分片的时间也计入整体预算', async () => {
     vi.useFakeTimers();
     try {

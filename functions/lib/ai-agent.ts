@@ -7,12 +7,18 @@
  * tools are explicitly gated in the system prompt.
  */
 import { z } from 'zod';
-import type { AiChatAction, AiChatContext, AiChatMessage, AiChatResult } from '@shared/types';
+import type {
+  AiChatAction,
+  AiChatContext,
+  AiChatMessage,
+  AiChatResult,
+  AiChatStreamEvent,
+} from '@shared/types';
 import type { Env, SessionUser } from './env';
 import { AppError } from './errors';
 import {
   aiChatComplete,
-  aiChatStream,
+  aiChatStreamDetailed,
   readAiSettings,
   type AiToolCall,
   type AiToolDefinition,
@@ -1942,6 +1948,11 @@ interface ToolLoopOptions {
    * 实测 4 页 × 3000 字约 3.5 分钟,继续放大就会顶到流式上限。
    */
   maxToolResultChars?: number;
+  /**
+   * 过程事件回调:阶段提示、思考分片、正文分片、工具执行结果。
+   * 传入后成文轮强制走流式,后台助手据此把生成过程实时推给前端。
+   */
+  onEvent?: (event: AiChatStreamEvent) => void;
 }
 
 /**
@@ -1988,6 +1999,24 @@ async function runToolLoop(
   const toolRounds = Math.min(options.toolRounds ?? maxRounds, maxRounds);
   const streamFinal = options.streamFinal === true;
   const toolResultChars = options.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
+  /** 有事件回调时,取数轮与成文轮都改走流式,思考与正文边生成边推给前端。 */
+  const streamingEvents = typeof options.onEvent === 'function';
+  const emit = (event: AiChatStreamEvent): void => {
+    try {
+      options.onEvent?.(event);
+    } catch {
+      // 推送失败不影响 agent 本身继续执行。
+    }
+  };
+  const onStreamDelta = (delta: { text?: string; reasoning?: string }): void => {
+    if (delta.reasoning) emit({ type: 'thinking', text: delta.reasoning });
+    if (delta.text) emit({ type: 'content', text: delta.text });
+  };
+  // 取数轮只实时推思考:正文等本轮结束确认没有工具调用后再整段发,
+  // 避免模型把工具调用写成文本时那串 JSON 先漏进用户气泡。
+  const onRoundDelta = (delta: { reasoning?: string }): void => {
+    if (delta.reasoning) emit({ type: 'thinking', text: delta.reasoning });
+  };
 
   /** 预算剩余时间;预算耗尽时返回 0,用于让模型停止取数、直接成文。 */
   const remainingBudget = (): number | undefined => {
@@ -2029,10 +2058,23 @@ async function runToolLoop(
       messages.push({ role: 'user', content: FINAL_ANSWER_HINT });
       hinted = true;
     }
+    const timeout = finalCallTimeout();
+    emit({ type: 'phase', phase: '正在生成回复…' });
     try {
-      const text = streamFinal
-        ? await aiChatStream(ctx.env, messages, { timeoutMs: finalCallTimeout() })
-        : (await aiChatComplete(ctx.env, messages, undefined, finalCallTimeout())).text;
+      const useStream = streamFinal || streamingEvents;
+      let text: string;
+      if (useStream) {
+        const outcome = await aiChatStreamDetailed(ctx.env, messages, {
+          timeoutMs: timeout,
+          onDelta: streamingEvents ? onStreamDelta : undefined,
+        });
+        text = outcome.text;
+      } else {
+        const completion = await aiChatComplete(ctx.env, messages, undefined, timeout);
+        if (completion.reasoning) emit({ type: 'thinking', text: completion.reasoning });
+        text = completion.text;
+        if (text) emit({ type: 'content', text });
+      }
       return finalize(text);
     } catch (err) {
       // 工具已经改过数据时,「已执行 N 项操作」比一句「请求超时」有用得多:
@@ -2052,7 +2094,31 @@ async function runToolLoop(
     if (remaining !== undefined && remaining <= finalReserve) break;
     if (round >= toolRounds) return write();
 
-    const completion = await aiChatComplete(ctx.env, messages, tools, toolCallTimeout());
+    emit({
+      type: 'phase',
+      phase: round === 0 ? '正在理解你的问题…' : '正在整理资料并决定下一步…',
+    });
+
+    let completion: { text: string; toolCalls: AiToolCall[]; reasoning?: string };
+    try {
+      if (streamingEvents) {
+        // 取数轮也走流式:绕开 Workers AI 非流式 ~120s 上限,思考分片实时可见,
+        // 同时仍能解析流式返回里的 tool_calls。
+        const outcome = await aiChatStreamDetailed(ctx.env, messages, {
+          timeoutMs: toolCallTimeout(),
+          tools,
+          onDelta: onRoundDelta,
+        });
+        completion = { text: outcome.text, toolCalls: outcome.toolCalls, reasoning: outcome.reasoning };
+      } else {
+        completion = await aiChatComplete(ctx.env, messages, tools, toolCallTimeout());
+        if (completion.reasoning) emit({ type: 'thinking', text: completion.reasoning });
+      }
+    } catch (err) {
+      // 取数轮超时不应把整轮直接判死:已有操作就进入收尾,让用户至少拿到明确结果。
+      if (isTimeoutFailure(err)) break;
+      throw err;
+    }
     const toolCalls =
       completion.toolCalls.length > 0 ? completion.toolCalls : parseTextToolCalls(completion.text);
 
@@ -2061,6 +2127,7 @@ async function runToolLoop(
       // 这段正文丢掉,下一轮在「资料已取完」的前提下正式成文 —— 只有成文轮
       // 走流式,才绕得开长文写作的 ~120s 非流式上限。
       if (streamFinal) continue;
+      if (completion.text) emit({ type: 'content', text: completion.text });
       return finalize(completion.text);
     }
 
@@ -2075,7 +2142,10 @@ async function runToolLoop(
     });
 
     for (const call of toolCalls) {
+      emit({ type: 'phase', phase: `正在执行：${call.name}` });
       const result = await executeTool(ctx, call, actions);
+      const executed = actions[actions.length - 1];
+      if (executed) emit({ type: 'action', action: executed });
       collectCoverImage(call.name, result, uploadedImageUrls);
       messages.push({
         role: 'tool',
@@ -2096,7 +2166,7 @@ export async function runAiAgent(
   user: SessionUser,
   history: AiChatMessage[],
   context?: AiChatContext,
-  options: { budgetMs?: number } = {},
+  options: { budgetMs?: number; onEvent?: (event: AiChatStreamEvent) => void } = {},
 ): Promise<AiChatResult> {
   const clean = history
     .filter((message) => (message.role === 'user' || message.role === 'assistant') && message.content.trim())
@@ -2120,6 +2190,7 @@ export async function runAiAgent(
   const { reply, actions } = await runToolLoop(ctx, messages, tools, {
     maxRounds: MAX_ROUNDS,
     budgetMs: options.budgetMs,
+    onEvent: options.onEvent,
   });
   return { reply, actions };
 }

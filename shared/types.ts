@@ -963,6 +963,27 @@ export interface AiChatResult {
   actions: AiChatAction[];
 }
 
+/**
+ * POST /api/ai/chat/stream 的 SSE 事件(每条 `data:` 都是一个 JSON 载荷)。
+ *
+ * 流式输出同时解决了两个问题:长时间生成时响应头立即返回,不会撞 Cloudflare
+ * 的代理读超时(524);推理模型的思考分片也能实时显示给用户,而不是干等。
+ */
+export type AiChatStreamEvent =
+  | { type: 'phase'; phase: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'content'; text: string }
+  | { type: 'action'; action: AiChatAction }
+  | { type: 'done'; result: AiChatResult }
+  | { type: 'error'; message: string };
+
+/** POST /api/ai/generate/stream 的 SSE 事件(单段正文的接力生成)。 */
+export type AiGenerateStreamEvent =
+  | { type: 'thinking'; text: string }
+  | { type: 'content'; text: string }
+  | { type: 'done'; result: AiGenerateResult }
+  | { type: 'error'; message: string };
+
 /** The full configuration object returned by GET /api/settings/public. */
 export interface PublicSettings {
   site: SiteSettings;

@@ -276,6 +276,11 @@ export interface ChatMessage {
 export interface AiCompletion {
   text: string;
   toolCalls: AiToolCall[];
+  /**
+   * 非流式调用里模型给出的思考内容(reasoning)。
+   * 只有确实存在且与正文不同时才带出,避免把兜底成正文的 reasoning 重复回传。
+   */
+  reasoning?: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -579,7 +584,10 @@ export async function aiChatComplete(
       }
       throw AppError.upstream(emptyCompletionMessage(model, payload));
     }
-    return { text, toolCalls };
+    const reasoning = extractReasoning(payload);
+    return reasoning && reasoning !== text
+      ? { text, toolCalls, reasoning }
+      : { text, toolCalls };
   }
 
   if (!ai.apiKey) throw AppError.badRequest('尚未配置 AI API Key，请先在「AI 设置」中填写');
@@ -640,7 +648,10 @@ export async function aiChatComplete(
   if (!text && toolCalls.length === 0) {
     throw AppError.upstream('AI 服务未返回内容，请稍后重试');
   }
-  return { text, toolCalls };
+  const reasoning = extractReasoning(payload);
+  return reasoning && reasoning !== text
+    ? { text, toolCalls, reasoning }
+    : { text, toolCalls };
 }
 
 /** Send a chat completion to the configured provider and return the text. */
@@ -670,11 +681,22 @@ export async function chatComplete(
  */
 export const STREAM_IDLE_TIMEOUT_MS = 90_000;
 
+/** 一个流式分片里的正文 / 思考增量。 */
+export interface AiStreamDelta {
+  text?: string;
+  reasoning?: string;
+}
+
 export interface AiStreamOptions {
   /** 整体上限;省略用「AI 设置」里的 `timeoutMs`。 */
   timeoutMs?: number;
   /** 两个分片之间允许的最长静默;默认为 `STREAM_IDLE_TIMEOUT_MS`,且不超过整体上限。 */
   idleTimeoutMs?: number;
+  /**
+   * 每收到一个正文或思考分片就回调一次。
+   * 后台助手用它把「思考过程 + 正文」实时推给前端;回调抛错不应影响上游读取。
+   */
+  onDelta?: (delta: AiStreamDelta) => void;
 }
 
 /** 分片里的文本不能 trim:拆 token 时首尾空格属于正文。 */
@@ -695,6 +717,8 @@ function chunkText(value: unknown): string {
 
 interface StreamDelta {
   text: string;
+  /** 推理模型的思考分片(reasoning_content / reasoning)。 */
+  reasoning: string;
   finish?: string;
   error?: string;
   /** 这个分片用的是 `delta` 形态(而不是整段 `message`),用于判断后续该不该忽略 message。 */
@@ -718,6 +742,15 @@ function readStreamDelta(payload: unknown, sawDelta: boolean): StreamDelta {
   if (!text) text = chunkText(obj.response) || chunkText(choice.text);
   // 有的兼容层每个分片都重复整段 message.content,只在从未出现 delta 时才采信它。
   if (!text && !sawDelta) text = chunkText(message.content);
+  // 思考内容:OpenAI/DeepSeek 用 delta.reasoning_content(部分兼容层叫 reasoning),
+  // Workers AI 个别推理模型放在 message 或顶层。
+  const deltaReasoning = chunkText(delta.reasoning_content) || chunkText(delta.reasoning);
+  const reasoning =
+    deltaReasoning ||
+    chunkText(obj.reasoning_content) ||
+    chunkText(obj.reasoning) ||
+    chunkText(message.reasoning_content) ||
+    chunkText(message.reasoning);
 
   const finishRaw = choice.finish_reason ?? obj.finish_reason;
   const errObj = asRecord(obj.error);
@@ -732,14 +765,78 @@ function readStreamDelta(payload: unknown, sawDelta: boolean): StreamDelta {
 
   return {
     text,
+    reasoning,
     finish: typeof finishRaw === 'string' && finishRaw ? finishRaw : undefined,
     error: error || undefined,
     // 推理模型会先流 reasoning_content 再流正文;这些分片同样算「有内容」,
     // 否则会把它思考较久误判成卡死。
-    viaDelta: Boolean(
-      fromDelta || chunkText(delta.reasoning_content) || chunkText(delta.reasoning),
-    ),
+    viaDelta: Boolean(fromDelta || deltaReasoning),
   };
+}
+
+interface PartialToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+/**
+ * 把流式分片里的 tool_calls 增量拼成完整调用。
+ *
+ * OpenAI 兼容层按 `index` 逐步给参数片段;Workers AI 有些模型把同一片段同时放在
+ * `choices[0].delta.tool_calls` 与顶层 `tool_calls`,两处都读会把参数拼成两份,
+ * 所以优先 delta,缺失时才退回顶层。
+ */
+function collectStreamToolCalls(payload: unknown, calls: PartialToolCall[]): void {
+  const obj = asRecord(payload);
+  const choice = asRecord(asArray(obj.choices)[0]);
+  const delta = asRecord(choice.delta);
+  const message = asRecord(choice.message);
+  const deltaList = asArray(delta.tool_calls);
+  const messageList = asArray(message.tool_calls);
+  const topList = asArray(obj.tool_calls);
+  const fragments = deltaList.length > 0 ? deltaList : messageList.length > 0 ? messageList : topList;
+  if (fragments.length === 0) return;
+
+  for (const entry of fragments) {
+    const rec = asRecord(entry);
+    const fn = asRecord(rec.function);
+    const name = typeof fn.name === 'string' ? fn.name : typeof rec.name === 'string' ? rec.name : '';
+    const argsRaw = fn.arguments !== undefined ? fn.arguments : rec.arguments;
+    const args =
+      typeof argsRaw === 'string'
+        ? argsRaw
+        : argsRaw === undefined || argsRaw === null
+          ? ''
+          : JSON.stringify(argsRaw);
+    const id = typeof rec.id === 'string' ? rec.id : '';
+    const index =
+      typeof rec.index === 'number' && Number.isInteger(rec.index) && rec.index >= 0
+        ? rec.index
+        : undefined;
+
+    let target: PartialToolCall | undefined;
+    if (index !== undefined) {
+      while (calls.length <= index) calls.push({ id: '', name: '', arguments: '' });
+      target = calls[index];
+    } else if (id) {
+      target = calls.find((call) => call.id === id);
+    } else if (name) {
+      target = calls.find((call) => call.name === name);
+    }
+    if (!target) {
+      // 没有 index / id / name 的片段视为上一个调用的参数续写。
+      if (index === undefined && !id && !name && calls.length > 0) {
+        target = calls[calls.length - 1] ?? { id: '', name: '', arguments: '' };
+      } else {
+        target = { id: '', name: '', arguments: '' };
+        calls.push(target);
+      }
+    }
+    if (id && !target.id) target.id = id;
+    if (name && !target.name) target.name = name;
+    target.arguments += args;
+  }
 }
 
 function isReadableStream(value: unknown): value is ReadableStream {
@@ -753,6 +850,8 @@ function isReadableStream(value: unknown): value is ReadableStream {
 interface StreamOutcome {
   text: string;
   finish: string;
+  reasoning: string;
+  toolCalls: AiToolCall[];
 }
 
 /**
@@ -767,7 +866,13 @@ interface StreamOutcome {
  */
 async function readTextStream(
   stream: ReadableStream,
-  options: { startedAt: number; timeoutMs: number; idleMs: number; label: string },
+  options: {
+    startedAt: number;
+    timeoutMs: number;
+    idleMs: number;
+    label: string;
+    onDelta?: (delta: AiStreamDelta) => void;
+  },
 ): Promise<StreamOutcome> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
@@ -795,9 +900,20 @@ async function readTextStream(
   let buffer = '';
   let rawResponse = '';
   let text = '';
+  let reasoning = '';
   let finish = '';
   let sawDelta = false;
   let sawDone = false;
+  const partialToolCalls: PartialToolCall[] = [];
+
+  /** 把分片转给调用方;下游写流失败不应该打断上游读取。 */
+  const emitDelta = (delta: AiStreamDelta): void => {
+    try {
+      options.onDelta?.(delta);
+    } catch {
+      // 忽略:推送失败只影响前端实时显示,最终结果仍会完整返回。
+    }
+  };
 
   /** 兼容流式接口实际返回完整 JSON completion 的情况。 */
   const completeJsonText = (): string => {
@@ -832,8 +948,16 @@ async function readTextStream(
     if (delta.error) {
       throw AppError.upstream(`AI 服务返回错误：${delta.error}`);
     }
+    collectStreamToolCalls(payload, partialToolCalls);
     if (delta.viaDelta) sawDelta = true;
-    text += delta.text;
+    if (delta.reasoning) {
+      reasoning += delta.reasoning;
+      emitDelta({ reasoning: delta.reasoning });
+    }
+    if (delta.text) {
+      text += delta.text;
+      emitDelta({ text: delta.text });
+    }
     if (delta.finish) finish = delta.finish;
   };
 
@@ -917,8 +1041,16 @@ async function readTextStream(
     }
   }
 
+  const toolCalls: AiToolCall[] = partialToolCalls
+    .filter((call) => call.name)
+    .map((call, index) => ({
+      id: call.id || `call_${Date.now().toString(36)}_${index}`,
+      name: call.name,
+      arguments: call.arguments || '{}',
+    }));
+
   // 不 trim:分段接力生成时,上一段结尾的换行属于正文,不能丢。
-  return { text, finish };
+  return { text, finish, reasoning, toolCalls };
 }
 
 /** 流式结果:除正文外还带回结束原因,调用方据此判断「写完了」还是「被 token 截断」。 */
@@ -927,11 +1059,17 @@ export interface AiStreamResult {
   text: string;
   /** 上游返回的 finish_reason(`stop` / `length` / ...),拿不到时为空串。 */
   finish: string;
+  /** 推理模型的思考内容(拼接后的完整文本);非推理模型为空串。 */
+  reasoning: string;
+  /** 模型在流式输出里发起的工具调用(拼接完整后的结果)。 */
+  toolCalls: AiToolCall[];
 }
 
 export interface AiChatStreamOptions extends AiStreamOptions {
   /** 覆盖设置里的 max_tokens;分段生成用较小的输出上限把一次请求限制在可预期时长内。 */
   maxTokens?: number;
+  /** 允许模型在流式响应里调用工具(后台助手的取数轮用它,避免非流式 120s 上限)。 */
+  tools?: AiToolDefinition[];
 }
 
 /**
@@ -986,13 +1124,18 @@ export async function aiChatStreamDetailed(
       if (left <= 0) throw AppError.upstream(budgetMessage());
       const firstWait = Math.min(idleMs, left);
       const budgetBound = left <= idleMs;
+      const streamInputs: Record<string, unknown> = {
+        messages: safeMessages,
+        temperature: ai.temperature,
+        max_tokens: maxTokens,
+        stream: true,
+      };
+      if (options.tools && options.tools.length > 0) {
+        streamInputs.tools = options.tools;
+        streamInputs.tool_choice = 'auto';
+      }
       stream = await withTimeout(
-        runModel(model, {
-          messages: safeMessages,
-          temperature: ai.temperature,
-          max_tokens: maxTokens,
-          stream: true,
-        }),
+        runModel(model, streamInputs),
         firstWait,
         budgetBound ? budgetMessage() : 'Workers AI 长时间未开始输出，请稍后重试',
       );
@@ -1006,8 +1149,22 @@ export async function aiChatStreamDetailed(
     // 个别模型不支持流式,会直接返回完整对象:退化成一次普通解析。
     if (!isReadableStream(stream)) {
       const text = extractAiText(stream);
-      if (!text.trim()) throw AppError.upstream(emptyCompletionMessage(model, stream));
-      return { text: text.trim(), finish: finishReasonOf(stream) || 'stop' };
+      const toolCalls = extractToolCalls(stream);
+      if (!text.trim() && toolCalls.length === 0) {
+        throw AppError.upstream(emptyCompletionMessage(model, stream));
+      }
+      const reasoning = extractReasoning(stream);
+      try {
+        if (text.trim()) options.onDelta?.({ text: text.trim() });
+      } catch {
+        // 忽略:推送失败不影响最终返回。
+      }
+      return {
+        text: text.trim(),
+        finish: finishReasonOf(stream) || 'stop',
+        reasoning,
+        toolCalls,
+      };
     }
 
     const outcome = await readTextStream(stream, {
@@ -1015,8 +1172,9 @@ export async function aiChatStreamDetailed(
       timeoutMs,
       idleMs,
       label: `Workers AI（${model}）`,
+      onDelta: options.onDelta,
     });
-    if (outcome.text.trim()) return outcome;
+    if (outcome.text.trim() || outcome.toolCalls.length > 0) return outcome;
     throw AppError.upstream(
       outcome.finish === 'length'
         ? `Workers AI（${model}）流式输出被截断：token 预算用尽但没有正文，请调大「最大 token」或改用非推理模型`
@@ -1034,19 +1192,24 @@ export async function aiChatStreamDetailed(
   try {
     let response: Response;
     try {
+      const body: Record<string, unknown> = {
+        model: ai.model,
+        messages: safeMessages,
+        temperature: ai.temperature,
+        max_tokens: maxTokens,
+        stream: true,
+      };
+      if (options.tools && options.tools.length > 0) {
+        body.tools = options.tools;
+        body.tool_choice = 'auto';
+      }
       response = await fetch(endpoint(base), {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${ai.apiKey}`,
         },
-        body: JSON.stringify({
-          model: ai.model,
-          messages: safeMessages,
-          temperature: ai.temperature,
-          max_tokens: maxTokens,
-          stream: true,
-        }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
     } catch (err) {
@@ -1074,8 +1237,9 @@ export async function aiChatStreamDetailed(
       timeoutMs,
       idleMs,
       label: ai.model || 'AI 服务',
+      onDelta: options.onDelta,
     });
-    if (outcome.text.trim()) return outcome;
+    if (outcome.text.trim() || outcome.toolCalls.length > 0) return outcome;
     throw AppError.upstream(
       outcome.finish === 'length'
         ? 'AI 服务流式输出被截断：token 预算用尽但没有正文，请调大「最大 token」或改用非推理模型'

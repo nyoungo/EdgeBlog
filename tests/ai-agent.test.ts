@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../functions/lib/env';
-import { runToolAgent } from '../functions/lib/ai-agent';
+import { runAiAgent, runToolAgent } from '../functions/lib/ai-agent';
+import type { AiChatStreamEvent } from '../shared/types';
 import { AI_DEFAULTS } from '../shared/settings-defaults';
 
 /** 只实现 AI 绑定 + 设置读取所需的最小 Env。 */
@@ -375,5 +376,54 @@ describe('runToolAgent 整体预算', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('runAiAgent 流式事件', () => {
+  it('把阶段提示、思考分片与正文分片推给前端', async () => {
+    const encoder = new TextEncoder();
+    const frames = [
+      { choices: [{ delta: { reasoning_content: '先想' } }] },
+      { choices: [{ delta: { reasoning_content: '一下' } }] },
+      { choices: [{ delta: { content: '你好' } }] },
+      { choices: [{ delta: { content: '！' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ];
+    const env = fakeEnv(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const frame of frames) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+          }
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+      return stream;
+    });
+    const events: AiChatStreamEvent[] = [];
+    const result = await runAiAgent(
+      env,
+      { id: 1, username: 'admin' } as never,
+      [{ role: 'user', content: '你好' }],
+      undefined,
+      { onEvent: (event) => events.push(event) },
+    );
+
+    expect(result.reply).toBe('你好！');
+    expect(result.actions).toEqual([]);
+    expect(events.some((event) => event.type === 'phase')).toBe(true);
+    expect(
+      events
+        .filter((event): event is Extract<AiChatStreamEvent, { type: 'thinking' }> => event.type === 'thinking')
+        .map((event) => event.text)
+        .join(''),
+    ).toBe('先想一下');
+    expect(
+      events
+        .filter((event): event is Extract<AiChatStreamEvent, { type: 'content' }> => event.type === 'content')
+        .map((event) => event.text)
+        .join(''),
+    ).toBe('你好！');
   });
 });

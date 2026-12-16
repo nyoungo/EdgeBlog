@@ -1,5 +1,4 @@
-import type { AiGenerateResult } from '@shared/types';
-import { api } from './api';
+import { streamAiGenerate } from './ai-chat';
 
 /**
  * 分段接力生成正文。
@@ -20,6 +19,10 @@ export interface GenerateArticleOptions {
   signal?: AbortSignal;
   /** 每完成一段回调一次,参数是累计后的完整正文与已请求段数。 */
   onProgress?: (text: string, segment: number) => void;
+  /** 正文分片实时回调:累计后的完整正文(含本段已到达的部分)与当前段数。 */
+  onDelta?: (text: string, segment: number) => void;
+  /** 推理模型的思考分片。 */
+  onThinking?: (delta: string, segment: number) => void;
 }
 
 export interface GenerateArticleResult {
@@ -41,13 +44,19 @@ export async function generateArticleInSegments(
     if (options.signal?.aborted) {
       throw new DOMException('已取消生成', 'AbortError');
     }
-    const { data } = await api.post<AiGenerateResult>('/ai/generate', {
-      mode: 'content',
-      title: options.title.trim(),
-      contentMd: options.contentMd ?? '',
-      hint: options.hint ?? '',
+    let live = '';
+    const data = await streamAiGenerate({
+      title: options.title,
+      contentMd: options.contentMd,
+      hint: options.hint,
       partial: text,
       index,
+      signal: options.signal,
+      onThinking: (delta) => options.onThinking?.(delta, index + 1),
+      onDelta: (delta) => {
+        live += delta;
+        options.onDelta?.(text + live, index + 1);
+      },
     });
     const piece = data.text;
     if (piece.trim()) {
