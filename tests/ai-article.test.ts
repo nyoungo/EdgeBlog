@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { generateArticleInSegments } from '../src/lib/ai-article';
+import { appendArticleImages, generateArticleInSegments } from '../src/lib/ai-article';
 
 interface ReqBody {
   partial?: string;
@@ -122,5 +122,32 @@ describe('generateArticleInSegments', () => {
     expect(result.segments).toBe(2);
     expect(result.complete).toBe(false);
     expect(result.text).toBe('一段一段');
+  });
+
+  it('续写段整段重复已有正文时停止，不死循环', async () => {
+    vi.stubGlobal('window', { setTimeout, clearTimeout });
+    const prior = '这是一段已经写好的、长度超过二十个字的正文内容，用来验证重复检测。';
+    let call = 0;
+    vi.stubGlobal('fetch', async () => {
+      call += 1;
+      const text = call === 1 ? prior : `${prior}。`;
+      return sseResponse(segmentReply({ text, complete: false }, call - 1));
+    });
+
+    const result = await generateArticleInSegments({ title: '重复' });
+    expect(call).toBe(2);
+    expect(result.text).toBe(prior);
+    expect(result.complete).toBe(false);
+  });
+});
+
+describe('appendArticleImages', () => {
+  it('把配图按 URL 去重后追加到正文末尾，已引用的不重复追加', () => {
+    const url = '/media/uploads/2026/12/a.png';
+    const appended = appendArticleImages('正文内容。', [url, url]);
+    expect(appended).toBe(`正文内容。\n\n![文章配图](${url})\n`);
+    expect(appendArticleImages(`正文。\n\n![配图](${url})`, [url])).toBe(
+      `正文。\n\n![配图](${url})`,
+    );
   });
 });

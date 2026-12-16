@@ -958,6 +958,19 @@ export interface AiGenerateResult {
   index: number;
 }
 
+export interface AiArticleImageItem {
+  id: number;
+  url: string;
+  width: number | null;
+  height: number | null;
+}
+
+/** POST /api/ai/article-image 的结果：按最终文章正文生成的配图 / 封面。 */
+export interface AiArticleImageResult {
+  images: AiArticleImageItem[];
+  durationMs: number;
+}
+
 export interface AiChatResult {
   reply: string;
   actions: AiChatAction[];

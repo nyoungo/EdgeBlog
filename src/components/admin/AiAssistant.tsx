@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import type { AiChatAction, AiChatContext, AiChatMessage, AiSettingsView, MediaItem } from '@shared/types';
+import type {
+  AiArticleImageResult,
+  AiChatAction,
+  AiChatContext,
+  AiChatMessage,
+  AiSettingsView,
+  MediaItem,
+} from '@shared/types';
 import { api, setAiRequestBudget, uploadMedia } from '../../lib/api';
-import { generateArticleInSegments } from '../../lib/ai-article';
+import { appendArticleImages, generateArticleInSegments } from '../../lib/ai-article';
 import { streamAiChat } from '../../lib/ai-chat';
 import { cn } from '../../lib/utils';
 import { Icon } from '../ui/icons';
@@ -255,7 +262,15 @@ export function AiAssistant() {
    *
    * 模型只负责建空草稿和给出写作要求,长文正文不再塞进 /ai/chat 一个请求里。
    */
-  const generateDraft = async (task: { postId: number; slug: string; title: string; hint: string }) => {
+  const generateDraft = async (task: {
+    postId: number;
+    slug: string;
+    title: string;
+    hint: string;
+    illustrationCount: number;
+    cover: boolean;
+    coverUrl: string;
+  }) => {
     const bubbleId = nextId();
     setBubbles((prev) => [
       ...prev,
@@ -299,14 +314,74 @@ export function AiAssistant() {
           }));
         },
       });
-      const text = result.text.trim();
+      let text = result.text.trim();
       if (!text) throw new Error('AI 未返回正文');
+
+      // 配图必须在正文完整落定之后、按最终正文生成并确定性补进正文，
+      // 不再让模型在写正文前凭标题猜图。
+      const warnings: string[] = [];
+      let addedImages = 0;
+      if (task.illustrationCount > 0) {
+        patchBubble((bubble) => ({
+          ...bubble,
+          content: text,
+          status: '正在根据正文生成配图…',
+        }));
+        try {
+          const { data } = await api.post<AiArticleImageResult>('/ai/article-image', {
+            title: task.title,
+            contentMd: text,
+            kind: 'illustration',
+            count: task.illustrationCount,
+          });
+          const urls = data.images.map((image) => image.url).filter(Boolean);
+          if (urls.length > 0) {
+            const before = text;
+            text = appendArticleImages(text, urls).trim();
+            addedImages = urls.filter((url) => !before.includes(url)).length;
+          }
+        } catch (err) {
+          warnings.push(`配图生成失败：${err instanceof Error ? err.message : '未知错误'}`);
+        }
+      }
+
       await api.put(`/posts/${task.postId}`, { contentMd: text });
+
+      let coverGenerated = false;
+      if (task.cover && !task.coverUrl) {
+        patchBubble((bubble) => ({
+          ...bubble,
+          content: text,
+          status: '正在根据正文生成封面…',
+        }));
+        try {
+          const { data } = await api.post<AiArticleImageResult>('/ai/article-image', {
+            title: task.title,
+            contentMd: text,
+            kind: 'cover',
+            count: 1,
+          });
+          const coverUrl = data.images[0]?.url;
+          if (coverUrl) {
+            await api.put(`/posts/${task.postId}`, { coverUrl });
+            coverGenerated = true;
+          }
+        } catch (err) {
+          warnings.push(`封面生成失败：${err instanceof Error ? err.message : '未知错误'}`);
+        }
+      }
+
+      const extras = [
+        addedImages > 0 ? `配图 ${addedImages} 张` : '',
+        coverGenerated ? '已生成封面' : '',
+      ].filter(Boolean);
+      const suffix = extras.length > 0 ? `，${extras.join('，')}` : '';
+      const warningText = warnings.length > 0 ? `（${warnings.join('；')}）` : '';
       patchBubble((bubble) => ({
         ...bubble,
         content: result.complete
-          ? `《${task.title}》草稿已生成（${text.length} 字，${result.segments} 段）。`
-          : `《${task.title}》已生成 ${result.segments} 段（${text.length} 字），可能还没写完，已保存到草稿。`,
+          ? `《${task.title}》草稿已生成（${text.length} 字，${result.segments} 段${suffix}）。${warningText}`
+          : `《${task.title}》已生成 ${result.segments} 段（${text.length} 字${suffix}），可能还没写完，已保存到草稿。${warningText}`,
         status: undefined,
         streaming: false,
       }));
@@ -406,14 +481,33 @@ export function AiAssistant() {
         streaming: false,
       }));
       // 助手只创建了空草稿:正文交给前端分段接力生成,别在 /ai/chat 里一次写完。
+      const wantsIllustration =
+        /配图|插图|图文并茂|带图|加图|配张图|配上图/.test(content) &&
+        !/不要配图|不用配图|无需配图|纯文字/.test(content);
+      const noIllustration = /不要配图|不用配图|无需配图|纯文字/.test(content);
+      const wantsCover =
+        /(?:配|加|生成|做|画|要).{0,3}(?:封面|头图)|封面图/.test(content) &&
+        !/不要封面|不用封面|无需封面/.test(content);
       const drafts = result.actions
         .filter((action) => action.ok && action.tool === 'start_article_draft' && action.data)
-        .map((action) => ({
-          postId: Number(action.data?.postId),
-          slug: String(action.data?.slug ?? ''),
-          title: String(action.data?.title ?? ''),
-          hint: String(action.data?.hint ?? ''),
-        }))
+        .map((action) => {
+          const rawCount = Number(action.data?.illustrationCount);
+          const modelCount = Number.isFinite(rawCount)
+            ? Math.max(0, Math.min(3, Math.round(rawCount)))
+            : 0;
+          const illustrationCount = noIllustration
+            ? 0
+            : Math.min(3, Math.max(modelCount, wantsIllustration ? 1 : 0));
+          return {
+            postId: Number(action.data?.postId),
+            slug: String(action.data?.slug ?? ''),
+            title: String(action.data?.title ?? ''),
+            hint: String(action.data?.hint ?? ''),
+            illustrationCount,
+            cover: action.data?.cover === true || wantsCover,
+            coverUrl: String(action.data?.coverUrl ?? ''),
+          };
+        })
         .filter((task) => Number.isInteger(task.postId) && task.postId > 0 && task.title);
       for (const task of drafts) void generateDraft(task);
     } catch (err) {

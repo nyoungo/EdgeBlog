@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type {
+  AiArticleImageResult,
   AiGenerateResult,
   AiSettingsView,
   ColumnSummary,
@@ -12,7 +13,7 @@ import type {
   WechatSettingsView,
 } from '@shared/types';
 import { ApiError, api, setAiRequestBudget } from '../../lib/api';
-import { generateArticleInSegments } from '../../lib/ai-article';
+import { appendArticleImages, generateArticleInSegments } from '../../lib/ai-article';
 import { prepareWechatAssets } from '../../lib/wechat-prepare';
 import { parseSqlDate } from '../../lib/format';
 import { useAsync, useDocumentTitle, useUnsavedChangesGuard } from '../../hooks';
@@ -113,6 +114,8 @@ export function PostEditorPage() {
   const [saving, setSaving] = useState(false);
   const [picker, setPicker] = useState<null | 'cover' | 'og'>(null);
   const [aiReady, setAiReady] = useState(false);
+  /** 生图是否可用：正文写完后按最终正文自动补配图。 */
+  const [aiImageReady, setAiImageReady] = useState(false);
   const [aiBusy, setAiBusy] = useState<null | 'excerpt' | 'content'>(null);
   /** 正文分段接力已完成的段数(只用于按钮上显示进度)。 */
   const [aiSegments, setAiSegments] = useState(0);
@@ -192,6 +195,13 @@ export function PostEditorPage() {
       .then(({ data }) => {
         if (cancelled) return;
         setAiReady(data.ready);
+        setAiImageReady(
+          data.imageEnabled &&
+            Boolean(data.imageModel.trim()) &&
+            (data.imageProvider === 'cloudflare'
+              ? data.bindingAvailable
+              : data.hasImageApiKey),
+        );
         // 前端等待上限跟随「AI 设置 → 请求超时」,不能写死 330 秒。
         setAiRequestBudget(data.timeoutMs);
       })
@@ -314,11 +324,38 @@ export function PostEditorPage() {
       });
       const text = result.text.trim();
       if (!text) throw new Error('AI 未返回正文，请稍后重试');
-      set('contentMd', `${prefix}${text}\n`);
+      let articleContent = `${prefix}${text}`.trimEnd();
+      set('contentMd', `${articleContent}\n`);
+
+      // 配图必须基于最终正文生成，并在正文完成后确定性补进正文；
+      // 失败只提示，不否定已经生成的文章。
+      let addedImages = 0;
+      let imageWarning = '';
+      if (aiImageReady) {
+        try {
+          const { data } = await api.post<AiArticleImageResult>('/ai/article-image', {
+            title: form.title.trim(),
+            contentMd: articleContent,
+            kind: 'illustration',
+            count: 2,
+          });
+          const urls = data.images.map((image) => image.url).filter(Boolean);
+          if (urls.length > 0) {
+            const before = articleContent;
+            articleContent = appendArticleImages(articleContent, urls).trim();
+            addedImages = urls.filter((url) => !before.includes(url)).length;
+            set('contentMd', `${articleContent}\n`);
+          }
+        } catch (err) {
+          imageWarning = `；配图生成失败：${err instanceof Error ? err.message : '未知错误'}`;
+        }
+      }
+
+      const imageSuffix = addedImages > 0 ? `，配图 ${addedImages} 张` : '';
       success(
         result.complete
-          ? `正文已生成（${result.segments} 段）`
-          : `正文已生成 ${result.segments} 段，可能还没写完，请检查后继续`,
+          ? `正文已生成（${result.segments} 段${imageSuffix}）${imageWarning}`
+          : `正文已生成 ${result.segments} 段，可能还没写完，请检查后继续${imageSuffix}${imageWarning}`,
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AI 生成失败';
@@ -486,7 +523,11 @@ export function PostEditorPage() {
         type="button"
         disabled={aiBusy !== null}
         onClick={() => void generateAi('content')}
-        title="让 AI 分段撰写正文，生成内容会追加到末尾"
+        title={
+          aiImageReady
+            ? '让 AI 分段撰写正文，写完后再根据最终正文自动配 2 张图'
+            : '让 AI 分段撰写正文，生成内容会追加到末尾'
+        }
         className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-brand transition-colors hover:bg-brand/10 disabled:opacity-60"
       >
         <Icon name="sparkles" size={13} />

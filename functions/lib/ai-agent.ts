@@ -514,6 +514,10 @@ const startArticleDraftSchema = z.object({
   excerpt: z.string().trim().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
   coverUrl: z.string().trim().max(1000).optional(),
+  /** 正文写完后，按最终正文自动生成并插入正文的配图数量（0–3）。 */
+  illustrationCount: z.coerce.number().int().min(0).max(3).optional(),
+  /** 正文写完后，是否按最终正文生成一张封面。 */
+  cover: z.boolean().optional(),
 });
 
 const createPostSchema = z.object({
@@ -818,7 +822,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       function: {
         name: 'start_article_draft',
         description:
-          '为「写一篇长文章」创建空草稿：正文会由前端分多次请求接力生成，不要在本工具里写正文。title 必填；hint 写清主题、结构、语气、字数等要求。',
+          '为「写一篇长文章」创建空草稿：正文会由前端分多次请求接力生成，不要在本工具里写正文。title 必填；hint 写清主题、结构、语气、字数等要求。用户需要正文配图/插图时传 illustrationCount（1–3），需要封面时传 cover:true，前端会在正文写完后按最终正文生成并插入；写新文章时不要在正文生成前调用 generate_image / generate_cover。',
         parameters: {
           type: 'object',
           properties: {
@@ -830,7 +834,15 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
               items: { type: 'string' },
               description: '标签名称列表，会自动创建不存在的标签。',
             },
-            coverUrl: { type: 'string', description: '可选封面图 URL。' },
+            coverUrl: { type: 'string', description: '用户已提供 / 指定的封面图 URL（可选）。' },
+            illustrationCount: {
+              type: 'number',
+              description: '正文写完后自动按最终正文生成并插入正文的配图数量（0–3）。用户要求配图/插图/图文并茂时传 1–3，纯文字文章传 0 或省略。',
+            },
+            cover: {
+              type: 'boolean',
+              description: '是否在正文写完后按最终正文生成一张封面；用户要求封面/头图时传 true。',
+            },
           },
           required: ['title'],
         },
@@ -872,7 +884,16 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
           url: `/posts/${slug}`,
           generating: true,
         },
-        clientData: { postId: id, slug, title: args.title, hint: args.hint ?? '' },
+        clientData: {
+          postId: id,
+          slug,
+          title: args.title,
+          hint: args.hint ?? '',
+          illustrationCount: args.illustrationCount ?? 0,
+          cover: args.cover === true,
+          /** 用户已经指定封面图时，前端不再生成新封面覆盖它。 */
+          coverUrl: args.coverUrl ?? '',
+        },
       };
     },
   ),
@@ -1208,7 +1229,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       function: {
         name: 'generate_cover',
         description:
-          '根据文字描述生成一张封面插图并存入媒体库,返回图片地址。优先使用后台配置的生图 API,未配置时用 Workers AI 内置模型。适合文章缺封面时快速配图。',
+          '根据文字描述生成一张封面插图并存入媒体库,返回图片地址。优先使用后台配置的生图 API,未配置时用 Workers AI 内置模型。适合给已有文章单独补封面或用户明确只要封面图；写新文章时不要提前调用，改用 start_article_draft 的 cover:true 让正文写完后再按最终正文生成。',
         parameters: {
           type: 'object',
           properties: {
@@ -1237,7 +1258,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       function: {
         name: 'generate_image',
         description:
-          '调用后台「AI 设置 → 生图 API」生成一张图片并存入本站媒体库,返回图片地址与媒体 id。文生图、正文配图、封面都可用;尺寸可传 1024x1024、1536x1024 这类值,留空由服务商决定。',
+          '调用后台「AI 设置 → 生图 API」生成一张图片并存入本站媒体库,返回图片地址与媒体 id。文生图、正文配图、封面都可用;尺寸可传 1024x1024、1536x1024 这类值,留空由服务商决定。写新文章时不要提前调用，改用 start_article_draft 的 illustrationCount / cover 让正文写完后再按最终正文生成。',
         parameters: {
           type: 'object',
           properties: {
@@ -1793,8 +1814,8 @@ function buildSystemPrompt(context?: AiChatContext): string {
     '11. 用户给出网页链接并希望你参考/改写时，用 fetch_web_page 读取正文；改写要保持原意，不要凭空补充事实，并在回复里注明来源链接。同一个链接不要重复抓取。',
     '12. 读取网页失败（登录墙、纯脚本渲染、非网页资源）时如实说明原因，不要猜造页面内容；搜索无结果时也如实说明，不要编造结果。',
     '13. 图片要满足公众号限制（jpg/png、单张 < 1MB、宽度 ≤ 1440）时，直接用 compress_image_from_url 传图片原始地址，一步完成压缩入库；不要先用 upload_media_from_url 传原图再压缩替换。',
-    '14. 需要凭空创作图片（配图、封面、插画）时用 generate_image；用户没要求就不要批量生图，一次只生成必要数量，避免浪费额度。',
-    '15. 用户要求写一篇博客文章、长文或草稿时，调用 start_article_draft（只传标题、写作要求和可选摘要/标签）创建空草稿即可，不要用 create_post 在一次调用里写完整长文——正文字数多会超时，前端会在草稿创建好后分多次请求接力生成正文。只有用户已给出完整正文，或只是要建一篇空文章时，才用 create_post 传 contentMd。',
+    '14. 需要单独创作图片（用户只要配图/封面/插画，或给已有文章补图）时用 generate_image / generate_cover，画面描述必须来自用户要求或已有文章内容；用户没要求就不要批量生图，一次只生成必要数量，避免浪费额度。',
+    '15. 用户要求写一篇博客文章、长文或草稿时，调用 start_article_draft（只传标题、写作要求和可选摘要/标签）创建空草稿即可，不要用 create_post 在一次调用里写完整长文——正文字数多会超时，前端会在草稿创建好后分多次请求接力生成正文。用户要配图/插图时在 illustrationCount 里传数量（1–3），要封面时传 cover:true，前端会在正文写完后按最终正文生成并插入；写新文章时不要在正文生成前调用 generate_image / generate_cover，否则配图会和正文脱节。只有用户已给出完整正文，或只是要建一篇空文章时，才用 create_post 传 contentMd。',
   );
   return lines.join('\n');
 }

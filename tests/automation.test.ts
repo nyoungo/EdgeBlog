@@ -657,7 +657,7 @@ describe('工作流引擎', () => {
     const calls: Array<Record<string, unknown>> = [];
     const { env } = stubEnv((_model, inputs) => {
       calls.push(inputs);
-      return articleSseStream(['# 真实标题\n\n', '真实正文']);
+      return articleSseStream(['# 真实标题\n\n', '真实正文。']);
     });
 
     const result = await runAutomationWorkflow(env, stubTask(), [
@@ -707,7 +707,7 @@ describe('工作流引擎', () => {
     const { env } = stubEnv((_model, inputs) => {
       calls.push(inputs);
       return articleSseStream([
-        calls.length === 1 ? '# 第一篇\n\n第一版正文' : '# 第二篇\n\n第二版正文',
+        calls.length === 1 ? '# 第一篇\n\n第一版正文。' : '# 第二篇\n\n第二版正文。',
       ]);
     });
 
@@ -726,7 +726,7 @@ describe('工作流引擎', () => {
   });
 
   it('引用的节点被禁用时替换为空、记进步骤详情，但不中断执行', async () => {
-    const { env } = stubEnv(() => articleSseStream(['# 标题\n\n真实正文']));
+    const { env } = stubEnv(() => articleSseStream(['# 标题\n\n真实正文。']));
     const result = await runAutomationWorkflow(env, stubTask(), [
       { ...createWorkflowNode('outline'), key: 'outline', enabled: false },
       {

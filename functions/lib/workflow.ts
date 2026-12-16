@@ -21,9 +21,15 @@ import {
   validateWorkflow,
   workflowNodeLabel,
 } from '@shared/workflow';
-import { aiChatComplete, aiChatStream, readAiSettings, type ChatMessage } from './ai';
+import { aiChatComplete, aiChatStreamDetailed, readAiSettings, type ChatMessage } from './ai';
 import { fetchReadablePage, runToolAgent, searchWeb } from './ai-agent';
 import {
+  assessArticleCompletion,
+  describeRequestedLength,
+  mergeArticleSegment,
+} from './article-completion';
+import {
+  buildArticleIllustrationPrompt,
   ensureGeneratedImages,
   extractImagePrompt,
   isResolvableImageUrl,
@@ -43,7 +49,7 @@ import { assertRemoteUrl, isPrivateHost, storeImageInMedia } from './media-inges
 import { sniffImageMime } from './media-file';
 import { getPostById } from './posts-repo';
 import { resolveTagIds, setPostTags, uniqueSlug } from './posts-write';
-import { countWords, deriveExcerpt } from './sanitize';
+import { countWords, deriveExcerpt, stripMarkdown } from './sanitize';
 import { pushPostToWechatWithRepair } from './wechat-repair';
 import { readWechatSettings, wechatConfigured } from './wechat-settings';
 
@@ -269,7 +275,14 @@ export function buildArticleUserPrompt(
   return parts.join('\n\n');
 }
 
-function fallbackIllustrationPrompt(task: AutomationTask, title: string): string {
+function fallbackIllustrationPrompt(
+  task: AutomationTask,
+  title: string,
+  contentMd = '',
+): string {
+  if (contentMd.trim()) {
+    return buildArticleIllustrationPrompt({ title, contentMd, kind: 'illustration' });
+  }
   const topic = deriveExcerpt(task.prompt.replace(/\s+/g, ' '), 80) || task.name;
   return `为文章《${title}》生成一张写实风格的横版插图，画面主题：${topic}`.slice(0, 500);
 }
@@ -315,15 +328,20 @@ async function generateAgentCover(
   task: AutomationTask,
   title: string,
   hint: string,
+  contentMd = '',
 ): Promise<string | null> {
   const actor = await taskSessionUser(env, task);
   if (!actor) {
     console.error('[automation] agent 封面跳过:任务创建者已不存在', task.id);
     return null;
   }
+  const excerpt = contentMd
+    ? stripMarkdown(contentMd).replace(/\s+/g, ' ').trim().slice(0, 320)
+    : '';
   const message = [
     `文章标题:${title}`,
     `写作主题:${task.prompt.trim()}`,
+    excerpt ? `文章内容摘要:${excerpt}` : '',
     hint.trim() ? `封面要求:${hint.trim()}` : '',
   ]
     .filter(Boolean)
@@ -736,14 +754,52 @@ async function runNode(
 
     case 'article': {
       const effective = templatedInstruction(ctx, node);
-      const raw = await aiChatStream(
-        env,
-        [
-          { role: 'system', content: articleSystemPrompt(style) },
-          { role: 'user', content: buildArticleUserPrompt(task, effective, ctx) },
-        ],
-        { timeoutMs: budgetFor(deadline, 360_000) },
-      );
+      const systemPrompt = articleSystemPrompt(style);
+      const baseUserPrompt = buildArticleUserPrompt(task, effective, ctx);
+      const hint = [task.prompt, effective.instruction ?? ''].filter(Boolean).join('\n');
+      let raw = '';
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const messages: ChatMessage[] =
+          attempt === 0
+            ? [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: baseUserPrompt },
+              ]
+            : [
+                { role: 'system', content: systemPrompt },
+                {
+                  role: 'user',
+                  content: [
+                    baseUserPrompt,
+                    `已写好的正文（只附上末尾 6000 字以内，前面的内容已经写好）：\n\n${Array.from(raw).slice(-6000).join('')}`,
+                    '请紧接着上面的结尾继续写，不要重复已有内容，不要写「未完待续」「后续接续」之类的提示，也不要输出 HTML 注释；整篇写完时以完整句子自然收尾。',
+                    describeRequestedLength(hint, raw),
+                  ]
+                    .filter(Boolean)
+                    .join('\n\n'),
+                },
+              ];
+        const outcome = await aiChatStreamDetailed(env, messages, {
+          timeoutMs: budgetFor(deadline, 360_000),
+        });
+        const merged = mergeArticleSegment(raw, outcome.text);
+        const previous = raw;
+        raw = merged.full;
+        const assessment = assessArticleCompletion({
+          total: raw,
+          finish: outcome.finish,
+          hint,
+          hadContinuationMarker: merged.hadMarker,
+        });
+        // 只对明确的截断信号续写（撞 token 上限 / 未闭合代码块 / 续写注释 /
+        // 停在句中），避免正常结尾被误判后多打一次请求；没有新增内容时立刻停。
+        const strongSignal =
+          assessment.reason === 'finish_length' ||
+          assessment.reason === 'continuation_marker' ||
+          assessment.reason === 'unclosed_code_fence' ||
+          assessment.reason === 'truncated_ending';
+        if (!strongSignal || raw === previous || raw.trim().length === 0) break;
+      }
       const fallbackTitle = deriveExcerpt(task.prompt, 40) || task.name;
       const article = splitTitleAndBody(raw, fallbackTitle);
       if (!article.contentMd.trim()) {
@@ -769,7 +825,11 @@ async function runNode(
       const basePrompt =
         fillTemplate(ctx, node.prompt ?? '').trim() ||
         extractImagePrompt(ctx.contentMd) ||
-        fallbackIllustrationPrompt(task, ctx.title || deriveExcerpt(task.prompt, 40) || task.name);
+        fallbackIllustrationPrompt(
+          task,
+          ctx.title || deriveExcerpt(task.prompt, 40) || task.name,
+          ctx.contentMd,
+        );
       const built: string[] = [];
       for (let index = 0; index < count; index++) {
         const prompt =
@@ -830,7 +890,7 @@ async function runNode(
       const title = ctx.title || deriveExcerpt(task.prompt, 40) || task.name;
       if (mode === 'agent') {
         const hint = (effective.coverPrompt ?? task.cover_prompt ?? '').trim();
-        ctx.coverUrl = await generateAgentCover(env, task, title, hint);
+        ctx.coverUrl = await generateAgentCover(env, task, title, hint, ctx.contentMd);
         if (!ctx.coverUrl) {
           ctx.notes.push('AI 联网找封面失败，文章未带封面');
           setNodeVars(ctx, node, { url: '', description: '' });
@@ -844,7 +904,10 @@ async function runNode(
       const promptSource = effective.coverPrompt?.trim()
         ? ({ ...task, cover_prompt: effective.coverPrompt } as AutomationTask)
         : task;
-      ctx.coverUrl = await generateCoverImage(env, buildCoverPrompt(promptSource, title));
+      ctx.coverUrl = await generateCoverImage(
+        env,
+        buildCoverPrompt(promptSource, title, ctx.contentMd),
+      );
       if (!ctx.coverUrl) {
         ctx.notes.push('封面生成失败，文章未带封面');
         setNodeVars(ctx, node, { url: '', description: '' });

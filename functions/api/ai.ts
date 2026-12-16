@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type {
+  AiArticleImageResult,
   AiChatContext,
   AiChatMessage,
   AiChatStreamEvent,
@@ -23,6 +24,12 @@ import {
   type ChatMessage,
 } from '../lib/ai';
 import { runAiAgent } from '../lib/ai-agent';
+import {
+  assessArticleCompletion,
+  describeRequestedLength,
+  mergeArticleSegment,
+} from '../lib/article-completion';
+import { buildArticleIllustrationPrompt } from '../lib/article-text';
 import type { AppEnv } from '../lib/env';
 import { AppError } from '../lib/errors';
 import { generateImageToMedia } from '../lib/image-gen';
@@ -155,8 +162,9 @@ const CONTENT_SEGMENT_TOKENS = 900;
 const CONTENT_PARTIAL_TAIL_CHARS = 6000;
 const CONTENT_SEGMENT_DIRECTIVE = [
   '这篇文章会分多次请求接力写完:每次请求只输出接下来的内容。',
-  '请紧接着「已写好的正文」的最后一个字继续写,不要重复已有内容,不要重新开头,不要加开场白,不要总结全文,不要写「未完待续」之类的提示。',
-  '用 Markdown 写作;整篇文章自然写完时直接收尾即可。',
+  '请紧接着「已写好的正文」的最后一个字继续写,不要重复已有内容,不要重新开头,不要加开场白,不要总结全文;如果上一段停在句子中间,请先把那句话补完整再继续。',
+  '不要写「未完待续」「后续接续」「待续」之类的提示,也不要输出 HTML 注释、写作计划或续写说明。',
+  '用 Markdown 写作;整篇文章写完时以完整句子自然收尾(句号/问号/感叹号),不要在章节中途提前结束。',
 ].join('\n');
 
 function tailChars(text: string, maxChars: number): string {
@@ -175,8 +183,9 @@ function buildContentMessages(
   if (body.title) parts.push(`标题：${body.title}`);
   if (body.hint) parts.push(`要求：${body.hint}`);
   if (hasPartial) {
+    const lengthReminder = describeRequestedLength(body.hint, partial);
     parts.push(
-      `已写好的正文（只附上末尾 ${CONTENT_PARTIAL_TAIL_CHARS} 字以内，前面的内容已经写好）：\n\n${tailChars(partial, CONTENT_PARTIAL_TAIL_CHARS)}\n\n请紧接着上面的结尾继续写，不要重复已有内容。`,
+      `已写好的正文（只附上末尾 ${CONTENT_PARTIAL_TAIL_CHARS} 字以内，前面的内容已经写好）：\n\n${tailChars(partial, CONTENT_PARTIAL_TAIL_CHARS)}\n\n请紧接着上面的结尾继续写，不要重复已有内容。${lengthReminder ? `\n${lengthReminder}` : ''}`,
     );
   } else {
     // 参考内容只在这一篇的第一段带上:后面几段只保留标题/要求/已写部分,
@@ -218,6 +227,31 @@ async function runContentSegment(
     }
     throw err;
   }
+}
+
+/**
+ * 把一次分段生成的结果整理成对外载荷：清理续写注释、去掉与上一段重复的内容，
+ * 再根据实际文本（而不是只信 finish_reason）判断整篇是否已经写完。
+ */
+function buildContentResult(
+  partial: string,
+  outcome: { text: string; finish: string },
+  hint: string,
+  index: number,
+): AiGenerateResult {
+  const merged = mergeArticleSegment(partial, outcome.text);
+  const assessment = assessArticleCompletion({
+    total: merged.full,
+    finish: outcome.finish,
+    hint,
+    hadContinuationMarker: merged.hadMarker,
+  });
+  return {
+    text: merged.piece,
+    mode: 'content',
+    complete: assessment.complete,
+    index,
+  };
 }
 
 /** 流式响应每 15 秒发一次注释心跳,避免长时间没有数据时被代理/边缘当成卡死断开。 */
@@ -319,13 +353,7 @@ aiRoutes.post('/generate', async (c) => {
     partial: body.partial,
   });
   const outcome = await runContentSegment(c, messages);
-  return ok(c, {
-    text: outcome.text,
-    mode: 'content',
-    // 只有撞到本段 token 上限才需要前端接着请求下一段;自然收尾就是整篇写完了。
-    complete: outcome.finish !== 'length',
-    index: body.index,
-  });
+  return ok(c, buildContentResult(body.partial, outcome, body.hint, body.index));
 });
 
 /**
@@ -356,14 +384,59 @@ aiRoutes.post('/generate/stream', async (c) => {
       if (delta.reasoning) send({ type: 'thinking', text: delta.reasoning });
       if (delta.text) send({ type: 'content', text: delta.text });
     });
-    const result: AiGenerateResult = {
-      text: outcome.text,
-      mode: 'content',
-      complete: outcome.finish !== 'length',
-      index: body.index,
-    };
+    const result = buildContentResult(body.partial, outcome, body.hint, body.index);
     send({ type: 'done', result });
   });
+});
+
+/* ------------------------------------------------------------- 文章配图 */
+
+const articleImageSchema = z.object({
+  title: z.string().trim().max(200).default(''),
+  contentMd: z.string().max(200_000).default(''),
+  hint: z.string().trim().max(1000).default(''),
+  kind: z.enum(['illustration', 'cover']).default('illustration'),
+  count: z.coerce.number().int().min(1).max(3).default(1),
+});
+
+/**
+ * Admin: 根据最终文章正文生成配图 / 封面。
+ *
+ * 提示词必须由服务端从最终正文构造：前端（AI 助手正文写完后）等正文完整落定再
+ * 调用它，避免「文章还没写就凭标题猜图」造成配图与正文脱节。
+ */
+aiRoutes.post('/article-image', async (c) => {
+  await limitUpstream(c, 'article-image', 20, 300);
+  const body = await parseJson(c, articleImageSchema);
+  if (!body.title && !body.contentMd.trim()) {
+    throw AppError.badRequest('请提供文章标题或正文，再生成配图');
+  }
+
+  const started = Date.now();
+  const images: AiArticleImageResult['images'] = [];
+  for (let index = 0; index < body.count; index += 1) {
+    const prompt = buildArticleIllustrationPrompt({
+      title: body.title,
+      contentMd: body.contentMd,
+      extraHint: body.hint,
+      kind: body.kind,
+      index,
+      total: body.count,
+    });
+    const image = await generateImageToMedia(c.env, prompt, {
+      filename: body.kind === 'cover' ? 'article-cover' : 'article-illustration',
+      retries: 1,
+    });
+    images.push({
+      id: image.id,
+      url: image.url,
+      width: image.width,
+      height: image.height,
+    });
+  }
+
+  const result: AiArticleImageResult = { images, durationMs: Date.now() - started };
+  return ok(c, result);
 });
 
 /* ------------------------------------------------------------- 生图测试 */

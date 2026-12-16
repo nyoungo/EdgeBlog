@@ -65,6 +65,8 @@ function timeoutForPath(path: string): number {
   if (path === '/ai/generate' || path === '/ai/chat') return (aiRequestBudgetMs ?? 300_000) + 30_000;
   // 生图测试：服务端按「生图超时」配置（最多 600 秒）自行收尾，前端只做兜底。
   if (path === '/ai/test-image') return 630_000;
+  // 文章配图 / 封面：按最终正文最多生成 3 张，给足生图超时余量。
+  if (path === '/ai/article-image') return 660_000;
   // 手动执行定时任务：正文 6 分钟 + 封面 3 分钟 + 推送。
   if (/^\/automation\/\d+\/run$/.test(path)) return 660_000;
   return DEFAULT_TIMEOUT_MS;

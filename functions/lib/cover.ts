@@ -16,6 +16,7 @@ import { AppError } from './errors';
 import { generateImageToMedia } from './image-gen';
 import { ingestRemoteImage, loadImageSource, storeImageInMedia } from './media-ingest';
 import { EXT_BY_MIME, IMAGE_MAX_SIZE, isVideoMime, sniffImageMime } from './media-file';
+import { stripMarkdown } from './sanitize';
 
 const COVER_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 
@@ -89,10 +90,14 @@ export async function generateCoverImage(env: Env, prompt: string): Promise<stri
   }
 }
 
-/** 组装封面提示词:任务自定义提示优先,否则用文章标题兜底。 */
-export function buildCoverPrompt(task: AutomationTask, title: string): string {
+/** 组装封面提示词:任务自定义提示优先,否则用文章标题 + 正文摘要兜底。 */
+export function buildCoverPrompt(task: AutomationTask, title: string, contentMd = ''): string {
   const hint = task.cover_prompt.trim();
-  const base = hint || title;
+  const excerpt = contentMd
+    ? stripMarkdown(contentMd).replace(/\s+/g, ' ').trim().slice(0, 260)
+    : '';
+  const topic = hint || title;
+  const base = excerpt ? `${topic}，文章内容：${excerpt}` : topic;
   return `${base},简约现代的博客封面插图,构图干净,适合作为文章头图`.slice(0, 2000);
 }
 

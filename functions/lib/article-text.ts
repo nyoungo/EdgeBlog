@@ -5,6 +5,7 @@
  * 方便在 Worker、Node 测试与编辑器侧复用。
  */
 import { requiresImageGeneration } from '@shared/workflow';
+import { stripMarkdown } from './sanitize';
 
 export { requiresImageGeneration };
 
@@ -172,6 +173,49 @@ export function extractImagePrompt(contentMd: string): string | null {
     .filter((block) => block.length >= 20)
     .sort((a, b) => b.length - a.length);
   return blocks[0]?.slice(0, 2000) ?? null;
+}
+
+export interface ArticleIllustrationPromptInput {
+  title?: string;
+  /** 文章的最终正文；配图提示词必须从这里取材，而不是凭标题猜。 */
+  contentMd?: string;
+  extraHint?: string;
+  kind?: 'illustration' | 'cover';
+  index?: number;
+  total?: number;
+}
+
+/**
+ * 根据最终文章正文构造配图提示词。
+ *
+ * 配图与正文脱节的根源是「在正文写出来之前凭标题/模型猜测生图」；这里统一用
+ * 最终标题 + 正文纯文本 + 小节标题构造提示词，保证画面主题来自成稿内容。
+ */
+export function buildArticleIllustrationPrompt(input: ArticleIllustrationPromptInput): string {
+  const title = (input.title ?? '').trim();
+  const contentMd = input.contentMd ?? '';
+  const plain = stripMarkdown(contentMd).replace(/\s+/g, ' ').trim();
+  const summary = plain.slice(0, 280);
+  const headings = [...contentMd.matchAll(/^#{2,4}\s+(.+?)\s*#*$/gm)]
+    .map((match) => (match[1] ?? '').replace(/[*`]/g, '').trim())
+    .filter(Boolean)
+    .slice(0, 5);
+
+  const kindLabel = input.kind === 'cover' ? '文章封面图（头图）' : '文章正文插图';
+  const parts = [`为文章${title ? `《${title}》` : ''}绘制一张与正文内容直接相关的${kindLabel}。`];
+  if (summary) parts.push(`正文核心内容：${summary}`);
+  if (headings.length > 0) parts.push(`文章涉及的小节：${headings.join('；')}`);
+  const extraHint = (input.extraHint ?? '').trim();
+  if (extraHint) parts.push(`额外画面要求：${extraHint.slice(0, 400)}`);
+  const total = Math.max(1, input.total ?? 1);
+  if (total > 1) {
+    const index = Math.min(total - 1, Math.max(0, input.index ?? 0));
+    parts.push(`这是同主题的第 ${index + 1}/${total} 张图，画面视角或构图要与其他几张不同。`);
+  }
+  parts.push(
+    '要求：画面必须直接表现正文讲到的核心场景、对象或概念，不要偏离文章主题；不要出现大段文字、水印、网页截图或 UI 界面；构图干净、现代、有质感，横版构图。',
+  );
+  return parts.join('\n').slice(0, 2000);
 }
 
 /** 安全解析 tags_json，坏数据按空数组处理。 */

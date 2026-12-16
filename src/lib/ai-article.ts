@@ -45,6 +45,7 @@ export async function generateArticleInSegments(
       throw new DOMException('已取消生成', 'AbortError');
     }
     let live = '';
+    const before = text;
     const data = await streamAiGenerate({
       title: options.title,
       contentMd: options.contentMd,
@@ -59,11 +60,21 @@ export async function generateArticleInSegments(
       },
     });
     const piece = data.text;
-    if (piece.trim()) {
+    // 续写段整段重复已有正文（常见于模型摆烂重复上一段、或把上一段原样
+    // 再抄一遍再加个句号）或一个字都没返回：再请求只会死循环，保留已有
+    // 内容并标记未完成。
+    const trimmedPiece = piece.trim();
+    const trimmedBefore = before.trim();
+    const duplicate =
+      trimmedPiece.length >= 20 &&
+      (before.includes(trimmedPiece) ||
+        (trimmedBefore.length >= 20 && trimmedPiece.startsWith(trimmedBefore)));
+    if (piece.trim() && !duplicate) {
       text += piece;
       options.onProgress?.(text, index + 1);
     }
     index += 1;
+    if (duplicate) break;
     if (data.complete) {
       complete = true;
       break;
@@ -73,4 +84,18 @@ export async function generateArticleInSegments(
   }
 
   return { text, complete, segments: index };
+}
+
+/**
+ * 把文章配图按 URL 去重后补到正文末尾（与工作流 `ensureGeneratedImages` 同口径）。
+ * 正文已经引用过的图片不会重复追加。
+ */
+export function appendArticleImages(contentMd: string, urls: string[]): string {
+  const missing = [...new Set(urls.map((url) => url.trim()).filter(Boolean))].filter(
+    (url) => !contentMd.includes(url),
+  );
+  if (missing.length === 0) return contentMd;
+  const gallery = missing.map((url) => `![文章配图](${url})`).join('\n\n');
+  const body = contentMd.replace(/\s+$/, '');
+  return body ? `${body}\n\n${gallery}\n` : `${gallery}\n`;
 }
