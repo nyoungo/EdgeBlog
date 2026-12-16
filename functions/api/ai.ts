@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type {
   AiArticleImageResult,
+  AiArticleWriteEvent,
   AiChatContext,
   AiChatMessage,
   AiChatStreamEvent,
@@ -25,8 +26,13 @@ import {
 } from '../lib/ai';
 import { runAiAgent } from '../lib/ai-agent';
 import {
+  buildContentMessages,
+  CONTENT_INPUT_LIMIT,
+  CONTENT_SEGMENT_TOKENS,
+  writeArticle,
+} from '../lib/article-writer';
+import {
   assessArticleCompletion,
-  describeRequestedLength,
   mergeArticleSegment,
 } from '../lib/article-completion';
 import { buildArticleIllustrationPrompt } from '../lib/article-text';
@@ -154,50 +160,6 @@ const generateSchema = z.object({
   /** 当前段序号(仅用于回传,便于前端定位)。 */
   index: z.coerce.number().int().min(0).max(50).default(0),
 });
-
-const CONTENT_INPUT_LIMIT = 12_000;
-/** 每段正文的输出上限:把单次请求压在可预期的时长内,写完由前端接着请求下一段。 */
-const CONTENT_SEGMENT_TOKENS = 900;
-/** 接力时只带已写内容的末尾这些字,上下文不随文章变长无限膨胀。 */
-const CONTENT_PARTIAL_TAIL_CHARS = 6000;
-const CONTENT_SEGMENT_DIRECTIVE = [
-  '这篇文章会分多次请求接力写完:每次请求只输出接下来的内容。',
-  '请紧接着「已写好的正文」的最后一个字继续写,不要重复已有内容,不要重新开头,不要加开场白,不要总结全文;如果上一段停在句子中间,请先把那句话补完整再继续。',
-  '不要写「未完待续」「后续接续」「待续」之类的提示,也不要输出 HTML 注释、写作计划或续写说明。',
-  '用 Markdown 写作;整篇文章写完时以完整句子自然收尾(句号/问号/感叹号),不要在章节中途提前结束。',
-].join('\n');
-
-function tailChars(text: string, maxChars: number): string {
-  const chars = Array.from(text);
-  return chars.length <= maxChars ? text : chars.slice(-maxChars).join('');
-}
-
-function buildContentMessages(
-  settings: AiSettings,
-  body: { title: string; hint: string; contentMd: string; partial: string },
-): ChatMessage[] {
-  const source = body.contentMd.slice(0, CONTENT_INPUT_LIMIT);
-  const partial = body.partial;
-  const hasPartial = partial.trim().length > 0;
-  const parts: string[] = [];
-  if (body.title) parts.push(`标题：${body.title}`);
-  if (body.hint) parts.push(`要求：${body.hint}`);
-  if (hasPartial) {
-    const lengthReminder = describeRequestedLength(body.hint, partial);
-    parts.push(
-      `已写好的正文（只附上末尾 ${CONTENT_PARTIAL_TAIL_CHARS} 字以内，前面的内容已经写好）：\n\n${tailChars(partial, CONTENT_PARTIAL_TAIL_CHARS)}\n\n请紧接着上面的结尾继续写，不要重复已有内容。${lengthReminder ? `\n${lengthReminder}` : ''}`,
-    );
-  } else {
-    // 参考内容只在这一篇的第一段带上:后面几段只保留标题/要求/已写部分,
-    // 否则每段都要重读一遍参考资料,请求既慢又费 token。
-    if (source.trim()) parts.push(`参考内容：\n${source}`);
-    parts.push('请开始写作。');
-  }
-  return [
-    { role: 'system', content: `${settings.contentPrompt}\n\n${CONTENT_SEGMENT_DIRECTIVE}` },
-    { role: 'user', content: parts.join('\n\n') },
-  ];
-}
 
 /**
  * 生成一段正文。推理模型可能把本段预算都用在 reasoning 上(正文为空且
@@ -437,6 +399,89 @@ aiRoutes.post('/article-image', async (c) => {
 
   const result: AiArticleImageResult = { images, durationMs: Date.now() - started };
   return ok(c, result);
+});
+
+/* ------------------------------------------------------------- 写作任务 */
+
+const writeSchema = z.object({
+  title: z.string().trim().max(200).default(''),
+  hint: z.string().trim().max(2000).default(''),
+  sourceMd: z.string().max(200_000).default(''),
+  /** 在已有草稿的正文后面接着写；省略则新建草稿。 */
+  postId: z.coerce.number().int().positive().optional(),
+  excerpt: z.string().trim().max(500).optional(),
+  tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
+  illustrationCount: z.coerce.number().int().min(0).max(3).default(0),
+  cover: z.boolean().default(false),
+  coverUrl: z.string().trim().max(1000).optional(),
+  /** false 表示只生成正文、不新建/不改动草稿（编辑器「AI 生成正文」用）。 */
+  persist: z.boolean().default(true),
+});
+
+/**
+ * Admin: 服务端写作任务（非流式）。
+ *
+ * 与 AI 助手的 `write_article` 工具共用 `writeArticle()`：正文分段、配图、封面
+ * 全部在服务端完成。流式版本见 `/write/stream`，编辑器「AI 生成正文」用它。
+ */
+aiRoutes.post('/write', async (c) => {
+  await limitUpstream(c, 'write', 30, 300);
+  const user = c.get('user');
+  if (!user) throw AppError.unauthorized();
+  const body = await parseJson(c, writeSchema);
+  const result = await writeArticle(
+    { env: c.env, user },
+    {
+      title: body.title,
+      hint: body.hint,
+      sourceMd: body.sourceMd,
+      postId: body.postId ?? null,
+      excerpt: body.excerpt,
+      tags: body.tags,
+      illustrationCount: body.illustrationCount,
+      cover: body.cover,
+      coverUrl: body.coverUrl,
+      persist: body.persist,
+    },
+  );
+  return ok(c, result);
+});
+
+/**
+ * Admin: 服务端写作任务（SSE）。
+ *
+ * 一次请求里跑完「分段写正文 → 按最终正文配图 → 封面 → 落库」，每段完成就把
+ * 已写内容写进草稿，断连/超时不会丢稿。SSE 立即返回响应头，长任务不会撞边缘
+ * 的代理读超时。
+ */
+aiRoutes.post('/write/stream', async (c) => {
+  await limitUpstream(c, 'write', 30, 300);
+  const user = c.get('user');
+  if (!user) throw AppError.unauthorized();
+  const body = await parseJson(c, writeSchema);
+  if (!body.postId && !body.title && !body.hint && !body.sourceMd.trim()) {
+    throw AppError.badRequest('请先填写标题或写作要求');
+  }
+
+  return sseResponse<AiArticleWriteEvent>(c, async (send) => {
+    const result = await writeArticle(
+      { env: c.env, user },
+      {
+        title: body.title,
+        hint: body.hint,
+        sourceMd: body.sourceMd,
+        postId: body.postId ?? null,
+        excerpt: body.excerpt,
+        tags: body.tags,
+        illustrationCount: body.illustrationCount,
+        cover: body.cover,
+        coverUrl: body.coverUrl,
+        persist: body.persist,
+      },
+      { onProgress: (progress) => send({ type: 'writing', progress }) },
+    );
+    send({ type: 'done', result });
+  });
 });
 
 /* ------------------------------------------------------------- 生图测试 */

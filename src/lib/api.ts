@@ -63,6 +63,9 @@ function timeoutForPath(path: string): number {
   if (path.startsWith('/wechat/posts/') && path.endsWith('/draft')) return 130_000;
   // AI 请求：跟随「AI 设置 → 请求超时」；正文已拆成多次请求，每次只生成一段。
   if (path === '/ai/generate' || path === '/ai/chat') return (aiRequestBudgetMs ?? 300_000) + 30_000;
+  // 编辑器「AI 生成正文」与助手写作任务都走 /ai/write/stream：服务端一次跑完
+  // 分段写正文、按最终正文配图与落库，比逐段向前端接力更可靠。
+  if (path === '/ai/write' || path === '/ai/write/stream') return 780_000;
   // 生图测试：服务端按「生图超时」配置（最多 600 秒）自行收尾，前端只做兜底。
   if (path === '/ai/test-image') return 630_000;
   // 文章配图 / 封面：按最终正文最多生成 3 张，给足生图超时余量。

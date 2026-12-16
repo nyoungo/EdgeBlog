@@ -936,19 +936,39 @@ export interface AiChatAction {
   tool: string;
   summary: string;
   ok: boolean;
-  /**
-   * 结构化结果:只有需要前端接着处理的工具才带出(目前是 `start_article_draft`
-   * 的草稿 id/标题/写作要求),前端据此启动分多次请求的正文生成。
-   */
-  data?: Record<string, unknown>;
+}
+
+/** 服务端写作任务的阶段。 */
+export type ArticleWriteStage = 'draft' | 'illustrate' | 'cover' | 'save';
+
+/**
+ * 写作任务（`write_article` 工具）的产出。
+ *
+ * 正文、配图与封面都在**同一次服务端流程**里完成，前端只需要展示结果，
+ * 不再自己接力生成正文、也不再单独调配图接口拼装。
+ */
+export interface AiArticleDraftResult {
+  postId: number;
+  slug: string;
+  title: string;
+  url: string;
+  words: number;
+  segments: number;
+  /** 正文是否已自然收尾；false 表示还可以让助手接着写（同一篇草稿可续跑）。 */
+  complete: boolean;
+  /** 本次流程插入正文的配图数量。 */
+  images: number;
+  coverUrl: string | null;
+  /** 跳过或失败的环节说明（配图失败、预算不足等），不影响已写正文。 */
+  notes: string[];
 }
 
 /**
- * POST /api/ai/generate 的结果。
+ * POST /api/ai/generate 的结果（兼容接口）。
  *
- * 正文改为分段接力生成:每次只返回一段(受本段 token 上限约束),`complete` 表示
- * 模型是否已自然收尾;前端在 `complete=false` 时把累计文本作为 `partial` 再请求
- * 下一段,直到写完。摘要仍然是一次请求返回完整结果。
+ * 正文仍按「一次一段」返回:每次只返回一段(受本段 token 上限约束),`complete`
+ * 表示模型是否已自然收尾。新的写作链路（编辑器与 AI 助手）改走 `/ai/write/stream`
+ * 的服务端写作任务，不再由前端接力。摘要仍然是一次请求返回完整结果。
  */
 export interface AiGenerateResult {
   text: string;
@@ -971,9 +991,57 @@ export interface AiArticleImageResult {
   durationMs: number;
 }
 
+/**
+ * POST /api/ai/write 的结果：服务端一次跑完的写作任务。
+ *
+ * 正文分段、按最终正文配图、封面都在服务端完成，`text` 是已把配图补进去的
+ * 最终正文；`postId` 非空表示已经写进那篇草稿。
+ */
+export interface AiArticleWriteResult {
+  text: string;
+  /** 正文是否自然收尾；false 表示还能用同一篇草稿继续写。 */
+  complete: boolean;
+  /** 实际请求了几段。 */
+  segments: number;
+  imageUrls: string[];
+  coverUrl: string | null;
+  postId: number | null;
+  slug: string | null;
+  title: string;
+  /** 跳过/失败的环节说明（例如配图失败），不影响已写正文。 */
+  notes: string[];
+}
+
+/** POST /api/ai/write 的 SSE 事件。 */
+export type AiArticleWriteEvent =
+  | { type: 'thinking'; text: string }
+  | { type: 'writing'; progress: AiArticleWritingProgress }
+  | { type: 'done'; result: AiArticleWriteResult }
+  | { type: 'error'; message: string };
+
+/**
+ * 写作任务进度（`/api/ai/write/stream` 与助手 SSE 共用，放在 `writing` 事件里）。
+ *
+ * `text` 始终是**累计后的完整正文**：写正文阶段是这段累计的分段文本，
+ * `illustrate`/`cover`/`save` 阶段是加上配图后的最终正文。
+ */
+export interface AiArticleWritingProgress {
+  stage: ArticleWriteStage;
+  text?: string;
+  /** 第几段（从 1 开始）。 */
+  segment?: number;
+  /** 已生成并插入正文的配图地址。 */
+  imageUrls?: string[];
+  coverUrl?: string | null;
+  /** 阶段说明，用于进度提示。 */
+  detail?: string;
+}
+
 export interface AiChatResult {
   reply: string;
   actions: AiChatAction[];
+  /** 服务端写作任务产出的草稿（`write_article` 调用成功时带出）。 */
+  drafts?: AiArticleDraftResult[];
 }
 
 /**
@@ -981,12 +1049,16 @@ export interface AiChatResult {
  *
  * 流式输出同时解决了两个问题:长时间生成时响应头立即返回,不会撞 Cloudflare
  * 的代理读超时(524);推理模型的思考分片也能实时显示给用户,而不是干等。
+ *
+ * `writing` 是服务端写作任务的进度:正文分片与「正在配图」这类阶段都在同一条
+ * 流里推给前端,前端不再需要自己发起后续请求。
  */
 export type AiChatStreamEvent =
   | { type: 'phase'; phase: string }
   | { type: 'thinking'; text: string }
   | { type: 'content'; text: string }
   | { type: 'action'; action: AiChatAction }
+  | { type: 'writing'; progress: AiArticleWritingProgress }
   | { type: 'done'; result: AiChatResult }
   | { type: 'error'; message: string };
 

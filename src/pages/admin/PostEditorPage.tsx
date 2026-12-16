@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type {
-  AiArticleImageResult,
   AiGenerateResult,
   AiSettingsView,
   ColumnSummary,
@@ -13,7 +12,7 @@ import type {
   WechatSettingsView,
 } from '@shared/types';
 import { ApiError, api, setAiRequestBudget } from '../../lib/api';
-import { appendArticleImages, generateArticleInSegments } from '../../lib/ai-article';
+import { streamAiWrite } from '../../lib/ai-chat';
 import { prepareWechatAssets } from '../../lib/wechat-prepare';
 import { parseSqlDate } from '../../lib/format';
 import { useAsync, useDocumentTitle, useUnsavedChangesGuard } from '../../hooks';
@@ -311,46 +310,28 @@ export function PostEditorPage() {
         success('摘要已生成');
         return;
       }
-      // 正文拆成多次请求接力生成:每次只请求一段,写完一段先写回编辑器,
-      // 即使中途失败也保留已生成的部分。
-      const result = await generateArticleInSegments({
+      // 正文由服务端一次跑完(分段续写 + 按最终正文配图)，编辑器只负责展示与落库。
+      const result = await streamAiWrite({
         title: form.title.trim(),
-        contentMd: baseContent,
-        onProgress: (text, segment) => {
-          partialText = text;
-          setAiSegments(segment);
-          set('contentMd', `${prefix}${text}`);
+        sourceMd: baseContent,
+        illustrationCount: aiImageReady ? 2 : 0,
+        // 编辑器自己保存，不在这里新建草稿。
+        persist: false,
+        onProgress: (progress) => {
+          if (progress.text !== undefined) {
+            partialText = progress.text;
+            set('contentMd', `${prefix}${progress.text}`);
+          }
+          if (progress.segment !== undefined) setAiSegments(progress.segment);
         },
       });
       const text = result.text.trim();
       if (!text) throw new Error('AI 未返回正文，请稍后重试');
-      let articleContent = `${prefix}${text}`.trimEnd();
-      set('contentMd', `${articleContent}\n`);
+      set('contentMd', `${prefix}${text}\n`);
 
-      // 配图必须基于最终正文生成，并在正文完成后确定性补进正文；
-      // 失败只提示，不否定已经生成的文章。
-      let addedImages = 0;
-      let imageWarning = '';
-      if (aiImageReady) {
-        try {
-          const { data } = await api.post<AiArticleImageResult>('/ai/article-image', {
-            title: form.title.trim(),
-            contentMd: articleContent,
-            kind: 'illustration',
-            count: 2,
-          });
-          const urls = data.images.map((image) => image.url).filter(Boolean);
-          if (urls.length > 0) {
-            const before = articleContent;
-            articleContent = appendArticleImages(articleContent, urls).trim();
-            addedImages = urls.filter((url) => !before.includes(url)).length;
-            set('contentMd', `${articleContent}\n`);
-          }
-        } catch (err) {
-          imageWarning = `；配图生成失败：${err instanceof Error ? err.message : '未知错误'}`;
-        }
-      }
-
+      const addedImages = result.imageUrls.length;
+      const imageWarning =
+        result.notes.length > 0 ? `；${result.notes.join('；')}` : '';
       const imageSuffix = addedImages > 0 ? `，配图 ${addedImages} 张` : '';
       success(
         result.complete

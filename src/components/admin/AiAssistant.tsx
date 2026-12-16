@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type {
-  AiArticleImageResult,
+  AiArticleWritingProgress,
   AiChatAction,
   AiChatContext,
   AiChatMessage,
@@ -9,7 +9,6 @@ import type {
   MediaItem,
 } from '@shared/types';
 import { api, setAiRequestBudget, uploadMedia } from '../../lib/api';
-import { appendArticleImages, generateArticleInSegments } from '../../lib/ai-article';
 import { streamAiChat } from '../../lib/ai-chat';
 import { cn } from '../../lib/utils';
 import { Icon } from '../ui/icons';
@@ -34,7 +33,9 @@ interface ChatBubble {
   streaming?: boolean;
   actions?: AiChatAction[];
   error?: boolean;
-  /** 分段生成正文的草稿;有值时气泡下方显示「打开文章草稿」。 */
+  /** 服务端写作任务产出的最终正文（只用于界面预览，不进入下一轮对话上下文）。 */
+  draftText?: string;
+  /** 写作任务产出的草稿;有值时气泡下方显示「打开文章草稿」。 */
   postId?: number;
   slug?: string;
 }
@@ -211,7 +212,9 @@ export function AiAssistant() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(CHAT_KEY, JSON.stringify(bubbles.slice(-40)));
+      // 正文预览可能很长，不写进会话缓存（只保留对话本身，避免撑爆 sessionStorage）。
+      const slim = bubbles.slice(-40).map(({ draftText: _draftText, ...rest }) => rest);
+      window.sessionStorage.setItem(CHAT_KEY, JSON.stringify(slim));
     } catch {
       // Ignore quota / disabled storage.
     }
@@ -258,154 +261,18 @@ export function AiAssistant() {
   };
 
   /**
-   * 助手调用 start_article_draft 后,由前端分多次请求接力生成正文并写回草稿。
-   *
-   * 模型只负责建空草稿和给出写作要求,长文正文不再塞进 /ai/chat 一个请求里。
+   * 写作任务（`write_article` 工具）在服务端一次跑完：正文分段、按最终正文配图、
+   * 生成封面、落库都在同一个请求里，这里只把 `writing` 进度事件画到当前气泡上。
    */
-  const generateDraft = async (task: {
-    postId: number;
-    slug: string;
-    title: string;
-    hint: string;
-    illustrationCount: number;
-    cover: boolean;
-    coverUrl: string;
-  }) => {
-    const bubbleId = nextId();
-    setBubbles((prev) => [
-      ...prev,
-      {
-        id: bubbleId,
-        role: 'assistant',
-        content: '',
-        thinking: '',
-        status: `正在生成《${task.title}》正文…`,
-        streaming: true,
-        postId: task.postId,
-        slug: task.slug,
-      },
-    ]);
-    const patchBubble = (patch: (bubble: ChatBubble) => ChatBubble) => {
-      setBubbles((prev) => prev.map((bubble) => (bubble.id === bubbleId ? patch(bubble) : bubble)));
-    };
-    let partialText = '';
-    try {
-      const result = await generateArticleInSegments({
-        title: task.title,
-        hint: task.hint,
-        onThinking: (delta) => {
-          patchBubble((bubble) => ({ ...bubble, thinking: (bubble.thinking ?? '') + delta }));
-        },
-        onDelta: (text, segment) => {
-          partialText = text;
-          patchBubble((bubble) => ({
-            ...bubble,
-            // 实时显示正在写的正文,并保留阶段提示在下方。
-            content: text,
-            status: `正在生成《${task.title}》正文…（已写 ${text.trim().length} 字，第 ${segment} 段）`,
-          }));
-        },
-        onProgress: (text, segment) => {
-          partialText = text;
-          patchBubble((bubble) => ({
-            ...bubble,
-            content: text,
-            status: `正在生成《${task.title}》正文…（已写 ${text.trim().length} 字，第 ${segment} 段）`,
-          }));
-        },
-      });
-      let text = result.text.trim();
-      if (!text) throw new Error('AI 未返回正文');
-
-      // 配图必须在正文完整落定之后、按最终正文生成并确定性补进正文，
-      // 不再让模型在写正文前凭标题猜图。
-      const warnings: string[] = [];
-      let addedImages = 0;
-      if (task.illustrationCount > 0) {
-        patchBubble((bubble) => ({
-          ...bubble,
-          content: text,
-          status: '正在根据正文生成配图…',
-        }));
-        try {
-          const { data } = await api.post<AiArticleImageResult>('/ai/article-image', {
-            title: task.title,
-            contentMd: text,
-            kind: 'illustration',
-            count: task.illustrationCount,
-          });
-          const urls = data.images.map((image) => image.url).filter(Boolean);
-          if (urls.length > 0) {
-            const before = text;
-            text = appendArticleImages(text, urls).trim();
-            addedImages = urls.filter((url) => !before.includes(url)).length;
-          }
-        } catch (err) {
-          warnings.push(`配图生成失败：${err instanceof Error ? err.message : '未知错误'}`);
-        }
-      }
-
-      await api.put(`/posts/${task.postId}`, { contentMd: text });
-
-      let coverGenerated = false;
-      if (task.cover && !task.coverUrl) {
-        patchBubble((bubble) => ({
-          ...bubble,
-          content: text,
-          status: '正在根据正文生成封面…',
-        }));
-        try {
-          const { data } = await api.post<AiArticleImageResult>('/ai/article-image', {
-            title: task.title,
-            contentMd: text,
-            kind: 'cover',
-            count: 1,
-          });
-          const coverUrl = data.images[0]?.url;
-          if (coverUrl) {
-            await api.put(`/posts/${task.postId}`, { coverUrl });
-            coverGenerated = true;
-          }
-        } catch (err) {
-          warnings.push(`封面生成失败：${err instanceof Error ? err.message : '未知错误'}`);
-        }
-      }
-
-      const extras = [
-        addedImages > 0 ? `配图 ${addedImages} 张` : '',
-        coverGenerated ? '已生成封面' : '',
-      ].filter(Boolean);
-      const suffix = extras.length > 0 ? `，${extras.join('，')}` : '';
-      const warningText = warnings.length > 0 ? `（${warnings.join('；')}）` : '';
-      patchBubble((bubble) => ({
-        ...bubble,
-        content: result.complete
-          ? `《${task.title}》草稿已生成（${text.length} 字，${result.segments} 段${suffix}）。${warningText}`
-          : `《${task.title}》已生成 ${result.segments} 段（${text.length} 字${suffix}），可能还没写完，已保存到草稿。${warningText}`,
-        status: undefined,
-        streaming: false,
-      }));
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '生成失败';
-      let kept = false;
-      if (partialText.trim()) {
-        try {
-          await api.put(`/posts/${task.postId}`, { contentMd: partialText.trim() });
-          kept = true;
-        } catch {
-          /* 保存也失败时按未保留处理 */
-        }
-      }
-      patchBubble((bubble) => ({
-        ...bubble,
-        content: kept
-          ? `《${task.title}》正文生成中断，已保存已写的 ${partialText.trim().length} 字：${message}`
-          : `《${task.title}》正文生成失败：${message}`,
-        status: undefined,
-        streaming: false,
-        error: true,
-      }));
+  const applyWriting = (bubble: ChatBubble, progress: AiArticleWritingProgress): ChatBubble => {
+    const next: ChatBubble = { ...bubble };
+    if (progress.text !== undefined) next.draftText = progress.text;
+    if (progress.detail) next.status = progress.detail;
+    if (progress.imageUrls && progress.imageUrls.length > 0) {
+      next.status = `已生成 ${progress.imageUrls.length} 张配图…`;
     }
+    if (progress.coverUrl) next.status = '已生成封面…';
+    return next;
   };
 
   /* -------------------------------------------------------------- sending */
@@ -468,10 +335,13 @@ export function AiAssistant() {
                 ...bubble,
                 actions: [...(bubble.actions ?? []), event.action],
               }));
+            } else if (event.type === 'writing') {
+              patchAssistant((bubble) => applyWriting(bubble, event.progress));
             }
           },
         },
       );
+      const draft = result.drafts?.[0];
       patchAssistant((bubble) => ({
         ...bubble,
         // 流式时已累计了正文(可能包含工具调用前的过渡语);为空才退回最终结果。
@@ -479,37 +349,8 @@ export function AiAssistant() {
         actions: result.actions.length > 0 ? result.actions : bubble.actions,
         status: undefined,
         streaming: false,
+        ...(draft ? { postId: draft.postId, slug: draft.slug } : {}),
       }));
-      // 助手只创建了空草稿:正文交给前端分段接力生成,别在 /ai/chat 里一次写完。
-      const wantsIllustration =
-        /配图|插图|图文并茂|带图|加图|配张图|配上图/.test(content) &&
-        !/不要配图|不用配图|无需配图|纯文字/.test(content);
-      const noIllustration = /不要配图|不用配图|无需配图|纯文字/.test(content);
-      const wantsCover =
-        /(?:配|加|生成|做|画|要).{0,3}(?:封面|头图)|封面图/.test(content) &&
-        !/不要封面|不用封面|无需封面/.test(content);
-      const drafts = result.actions
-        .filter((action) => action.ok && action.tool === 'start_article_draft' && action.data)
-        .map((action) => {
-          const rawCount = Number(action.data?.illustrationCount);
-          const modelCount = Number.isFinite(rawCount)
-            ? Math.max(0, Math.min(3, Math.round(rawCount)))
-            : 0;
-          const illustrationCount = noIllustration
-            ? 0
-            : Math.min(3, Math.max(modelCount, wantsIllustration ? 1 : 0));
-          return {
-            postId: Number(action.data?.postId),
-            slug: String(action.data?.slug ?? ''),
-            title: String(action.data?.title ?? ''),
-            hint: String(action.data?.hint ?? ''),
-            illustrationCount,
-            cover: action.data?.cover === true || wantsCover,
-            coverUrl: String(action.data?.coverUrl ?? ''),
-          };
-        })
-        .filter((task) => Number.isInteger(task.postId) && task.postId > 0 && task.title);
-      for (const task of drafts) void generateDraft(task);
     } catch (err) {
       const aborted =
         controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError');
@@ -670,6 +511,16 @@ export function AiAssistant() {
                     </span>
                   )}
                   {bubble.content}
+                  {bubble.draftText && (
+                    <details className="mt-2 border-t border-fg/10 pt-2 text-xs">
+                      <summary className="cursor-pointer select-none text-muted">
+                        正文预览（{bubble.draftText.trim().length} 字）
+                      </summary>
+                      <div className="mt-1.5 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-surface px-2 py-1.5 text-fg/90">
+                        {bubble.draftText}
+                      </div>
+                    </details>
+                  )}
                   {bubble.streaming && bubble.content && (
                     <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-current align-middle opacity-60" />
                   )}

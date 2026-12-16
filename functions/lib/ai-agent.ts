@@ -8,6 +8,8 @@
  */
 import { z } from 'zod';
 import type {
+  AiArticleDraftResult,
+  AiArticleWritingProgress,
   AiChatAction,
   AiChatContext,
   AiChatMessage,
@@ -55,6 +57,7 @@ import {
 } from './media-ingest';
 import { generateCoverImage } from './cover';
 import { generateImageToMedia } from './image-gen';
+import { writeArticle } from './article-writer';
 import { compressImage, prepareImageForUpload } from './image-codec';
 import { formatBytes } from './image-process';
 import { isAbortError, withTimeout } from './deadline';
@@ -65,6 +68,8 @@ const MAX_ROUNDS = 6;
 const MAX_HISTORY = 20;
 const MAX_MESSAGE_CHARS = 8000;
 const MAX_TOOL_RESULT_CHARS = 12_000;
+/** 写作任务结束后给「已完成」这类收尾回复预留的时间。 */
+const WRITE_REPLY_RESERVE_MS = 60_000;
 /** 读取网页单独设超时：页面抓取比下载媒体更容易卡住。 */
 const PAGE_FETCH_TIMEOUT_MS = 20_000;
 const PAGE_MAX_BYTES = 2 * 1024 * 1024;
@@ -82,6 +87,10 @@ interface ToolContext {
   lastUserMessage?: string;
   /** 允许调用的工具白名单;省略表示不限制。 */
   allowedTools?: Set<string>;
+  /** 写作任务的进度回调;只有 `write_article` 会用到,聊天入口把它接到 SSE。 */
+  onWriting?: (progress: AiArticleWritingProgress) => void;
+  /** 本轮还剩多少毫秒可用;写作任务据此收紧自己的预算,不把整轮拖过上限。 */
+  remainingMs?: () => number | undefined;
 }
 
 interface ToolOutcome {
@@ -89,8 +98,8 @@ interface ToolOutcome {
   summary: string;
   /** Machine-readable payload returned to the model. */
   data?: unknown;
-  /** 需要前端接着处理的少量结构化结果(目前只有 start_article_draft),不要塞大段正文。 */
-  clientData?: Record<string, unknown>;
+  /** 写作任务产出的草稿；只由 `write_article` 填充，用于回传前端。 */
+  draft?: AiArticleDraftResult;
 }
 
 interface ToolEntry {
@@ -508,12 +517,15 @@ const getPostSchema = z.object({
   slug: z.string().trim().min(1).max(200).optional(),
 });
 
-const startArticleDraftSchema = z.object({
-  title: z.string().trim().min(1).max(200),
+const writeArticleSchema = z.object({
+  /** 续写已有草稿时可不传；新建草稿必填。 */
+  title: z.string().trim().max(200).optional(),
   hint: z.string().trim().max(4000).optional().default(''),
   excerpt: z.string().trim().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
   coverUrl: z.string().trim().max(1000).optional(),
+  /** 已有草稿 id：在它的正文末尾接着写，并把结果写回这篇。 */
+  postId: z.coerce.number().int().positive().optional(),
   /** 正文写完后，按最终正文自动生成并插入正文的配图数量（0–3）。 */
   illustrationCount: z.coerce.number().int().min(0).max(3).optional(),
   /** 正文写完后，是否按最终正文生成一张封面。 */
@@ -816,83 +828,94 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
     },
   ),
 
-  start_article_draft: makeTool(
+  write_article: makeTool(
     {
       type: 'function',
       function: {
-        name: 'start_article_draft',
+        name: 'write_article',
         description:
-          '为「写一篇长文章」创建空草稿：正文会由前端分多次请求接力生成，不要在本工具里写正文。title 必填；hint 写清主题、结构、语气、字数等要求。用户需要正文配图/插图时传 illustrationCount（1–3），需要封面时传 cover:true，前端会在正文写完后按最终正文生成并插入；写新文章时不要在正文生成前调用 generate_image / generate_cover。',
+          '写一篇完整的博客文章并直接存成草稿：正文分段撰写、按最终正文自动配图、按需生成封面，全部在服务端一次完成。用户要求写文章/长文/草稿时用它，不要用 create_post 一次塞完整长文，也不要自己调用 generate_image / generate_cover 给新文章配图（配图必须基于成稿正文，由本工具负责）。新建时传 title，并用 hint 写清主题、结构、语气、字数等要求；要配图时传 illustrationCount（1–3），要封面时传 cover:true。已有草稿没写完时传 postId 可接着它已有的正文末尾继续写。只有用户已给出完整正文，或只想建一篇空文章时，才用 create_post。',
         parameters: {
           type: 'object',
           properties: {
-            title: { type: 'string', description: '文章标题。' },
-            hint: { type: 'string', description: '写作要求 / 提纲 / 字数；会作为分段生成的依据。' },
-            excerpt: { type: 'string', description: '可选摘要。' },
+            title: { type: 'string', description: '文章标题；续写已有草稿（传 postId）时可不传。' },
+            hint: { type: 'string', description: '写作要求 / 提纲 / 字数。' },
+            excerpt: { type: 'string', description: '可选摘要；留空会从正文自动生成。' },
             tags: {
               type: 'array',
               items: { type: 'string' },
               description: '标签名称列表，会自动创建不存在的标签。',
             },
             coverUrl: { type: 'string', description: '用户已提供 / 指定的封面图 URL（可选）。' },
+            postId: {
+              type: 'number',
+              description: '已有草稿 id：传了就接着这篇草稿的正文末尾续写，不再新建。',
+            },
             illustrationCount: {
               type: 'number',
-              description: '正文写完后自动按最终正文生成并插入正文的配图数量（0–3）。用户要求配图/插图/图文并茂时传 1–3，纯文字文章传 0 或省略。',
+              description:
+                '正文写完后自动按最终正文生成并插入正文的配图数量（0–3）。用户要求配图/插图/图文并茂时传 1–3，纯文字文章传 0 或省略。',
             },
             cover: {
               type: 'boolean',
               description: '是否在正文写完后按最终正文生成一张封面；用户要求封面/头图时传 true。',
             },
           },
-          required: ['title'],
         },
       },
     },
-    startArticleDraftSchema,
-    async ({ env, user }, args) => {
+    writeArticleSchema,
+    async ({ env, user, onWriting, remainingMs }, args) => {
       if (!user) throw AppError.badRequest('该操作需要登录用户身份,当前流程没有可用账号');
-      const slug = await uniqueSlug(env, args.title, null);
-      const result = await run(
-        env,
-        `INSERT INTO posts
-           (slug, title, excerpt, content_md, cover_url, status, published_at,
-            meta_title, meta_description, og_image, word_count, featured, author_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        slug,
-        args.title,
-        args.excerpt?.trim() ?? '',
-        '',
-        args.coverUrl ?? null,
-        'draft',
-        resolvePublishedAt('draft', null),
-        null,
-        null,
-        null,
-        0,
-        0,
-        user.id,
-      );
-      const id = Number(result.meta.last_row_id);
-      if (args.tags) await setPostTags(env, id, await resolveTagIds(env, args.tags));
-
-      return {
-        summary: `创建草稿《${args.title}》，正文将分段生成`,
-        data: {
-          id,
-          slug,
-          title: args.title,
-          url: `/posts/${slug}`,
-          generating: true,
-        },
-        clientData: {
-          postId: id,
-          slug,
-          title: args.title,
+      const remaining = remainingMs?.();
+      const result = await writeArticle(
+        { env, user },
+        {
+          title: args.title ?? '',
           hint: args.hint ?? '',
+          excerpt: args.excerpt,
+          tags: args.tags,
+          coverUrl: args.coverUrl,
+          postId: args.postId ?? null,
           illustrationCount: args.illustrationCount ?? 0,
           cover: args.cover === true,
-          /** 用户已经指定封面图时，前端不再生成新封面覆盖它。 */
-          coverUrl: args.coverUrl ?? '',
+        },
+        {
+          ...(onWriting ? { onProgress: onWriting } : {}),
+          ...(remaining !== undefined ? { budgetMs: remaining } : {}),
+        },
+      );
+
+      const extras = [
+        result.imageUrls.length > 0 ? `配图 ${result.imageUrls.length} 张` : '',
+        result.coverUrl ? '已生成封面' : '',
+        result.complete ? '' : '正文还没写完，可再让它接着写',
+      ].filter(Boolean);
+      const notesText = result.notes.length > 0 ? `（${result.notes.join('；')}）` : '';
+      return {
+        summary: `已写完《${result.title}》：${countWords(result.text)} 字${extras.length > 0 ? `，${extras.join('，')}` : ''}${notesText}`,
+        data: {
+          id: result.postId ?? 0,
+          slug: result.slug ?? '',
+          title: result.title,
+          words: countWords(result.text),
+          segments: result.segments,
+          complete: result.complete,
+          images: result.imageUrls.length,
+          coverUrl: result.coverUrl,
+          notes: result.notes,
+        },
+        draft: {
+          postId: result.postId ?? 0,
+          slug: result.slug ?? '',
+          title: result.title,
+          url: result.slug ? `/posts/${result.slug}` : '',
+          words: countWords(result.text),
+          segments: result.segments,
+          complete: result.complete,
+          images: result.imageUrls.length,
+          coverUrl: result.coverUrl,
+          notes: result.notes,
         },
       };
     },
@@ -1229,7 +1252,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       function: {
         name: 'generate_cover',
         description:
-          '根据文字描述生成一张封面插图并存入媒体库,返回图片地址。优先使用后台配置的生图 API,未配置时用 Workers AI 内置模型。适合给已有文章单独补封面或用户明确只要封面图；写新文章时不要提前调用，改用 start_article_draft 的 cover:true 让正文写完后再按最终正文生成。',
+          '根据文字描述生成一张封面插图并存入媒体库,返回图片地址。优先使用后台配置的生图 API,未配置时用 Workers AI 内置模型。适合给已有文章单独补封面或用户明确只要封面图；写新文章时不要提前调用，改用 write_article 的 cover:true 让正文写完后再按最终正文生成。',
         parameters: {
           type: 'object',
           properties: {
@@ -1258,7 +1281,7 @@ const TOOL_ENTRIES: Record<string, ToolEntry> = {
       function: {
         name: 'generate_image',
         description:
-          '调用后台「AI 设置 → 生图 API」生成一张图片并存入本站媒体库,返回图片地址与媒体 id。文生图、正文配图、封面都可用;尺寸可传 1024x1024、1536x1024 这类值,留空由服务商决定。写新文章时不要提前调用，改用 start_article_draft 的 illustrationCount / cover 让正文写完后再按最终正文生成。',
+          '调用后台「AI 设置 → 生图 API」生成一张图片并存入本站媒体库,返回图片地址与媒体 id。文生图、正文配图、封面都可用;尺寸可传 1024x1024、1536x1024 这类值,留空由服务商决定。写新文章时不要提前调用，改用 write_article 的 illustrationCount / cover 让正文写完后再按最终正文生成。',
         parameters: {
           type: 'object',
           properties: {
@@ -1815,7 +1838,7 @@ function buildSystemPrompt(context?: AiChatContext): string {
     '12. 读取网页失败（登录墙、纯脚本渲染、非网页资源）时如实说明原因，不要猜造页面内容；搜索无结果时也如实说明，不要编造结果。',
     '13. 图片要满足公众号限制（jpg/png、单张 < 1MB、宽度 ≤ 1440）时，直接用 compress_image_from_url 传图片原始地址，一步完成压缩入库；不要先用 upload_media_from_url 传原图再压缩替换。',
     '14. 需要单独创作图片（用户只要配图/封面/插画，或给已有文章补图）时用 generate_image / generate_cover，画面描述必须来自用户要求或已有文章内容；用户没要求就不要批量生图，一次只生成必要数量，避免浪费额度。',
-    '15. 用户要求写一篇博客文章、长文或草稿时，调用 start_article_draft（只传标题、写作要求和可选摘要/标签）创建空草稿即可，不要用 create_post 在一次调用里写完整长文——正文字数多会超时，前端会在草稿创建好后分多次请求接力生成正文。用户要配图/插图时在 illustrationCount 里传数量（1–3），要封面时传 cover:true，前端会在正文写完后按最终正文生成并插入；写新文章时不要在正文生成前调用 generate_image / generate_cover，否则配图会和正文脱节。只有用户已给出完整正文，或只是要建一篇空文章时，才用 create_post 传 contentMd。',
+    '15. 用户要求写一篇博客文章、长文或草稿时，调用 write_article（传标题、写作要求和可选摘要/标签），服务端会分段写完正文并落库；用户要配图/插图时在 illustrationCount 里传数量（1–3），要封面时传 cover:true，服务端会在正文写完后按最终正文生成并插入。写新文章时不要在正文生成前调用 generate_image / generate_cover，也不要自己分段重写正文。只有用户已给出完整正文，或只是要建一篇空文章时，才用 create_post 传 contentMd。',
   );
   return lines.join('\n');
 }
@@ -1874,18 +1897,18 @@ async function executeTool(
   ctx: ToolContext,
   call: AiToolCall,
   actions: AiChatAction[],
-): Promise<unknown> {
+): Promise<{ result: unknown; draft?: AiArticleDraftResult }> {
   const entry = TOOL_ENTRIES[call.name];
   if (!entry) {
     const message = `未知工具：${call.name}`;
     actions.push({ tool: call.name, summary: message, ok: false });
-    return { ok: false, error: message };
+    return { result: { ok: false, error: message } };
   }
   // 模型也可能把工具调用写成正文(parseTextToolCalls),白名单必须在这里再拦一次。
   if (ctx.allowedTools && !ctx.allowedTools.has(call.name)) {
     const message = `当前流程不允许调用工具:${call.name}`;
     actions.push({ tool: call.name, summary: message, ok: false });
-    return { ok: false, error: message };
+    return { result: { ok: false, error: message } };
   }
 
   let args: unknown;
@@ -1894,22 +1917,20 @@ async function executeTool(
   } catch {
     const message = '工具参数不是合法 JSON';
     actions.push({ tool: call.name, summary: message, ok: false });
-    return { ok: false, error: message };
+    return { result: { ok: false, error: message } };
   }
 
   try {
     const outcome = await entry.execute(ctx, args);
-    actions.push({
-      tool: call.name,
-      summary: outcome.summary,
-      ok: true,
-      ...(outcome.clientData ? { data: outcome.clientData } : {}),
-    });
-    return { ok: true, summary: outcome.summary, data: outcome.data };
+    actions.push({ tool: call.name, summary: outcome.summary, ok: true });
+    return {
+      result: { ok: true, summary: outcome.summary, data: outcome.data },
+      ...(outcome.draft ? { draft: outcome.draft } : {}),
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : '工具执行失败';
     actions.push({ tool: call.name, summary: message, ok: false });
-    return { ok: false, error: message };
+    return { result: { ok: false, error: message } };
   }
 }
 
@@ -1924,6 +1945,8 @@ function fallbackReply(actions: AiChatAction[]): string {
 export interface AgentLoopResult extends AiChatResult {
   /** 工具执行过程中写入媒体库的图片地址(按调用顺序)。 */
   uploadedImageUrls: string[];
+  /** 本轮写作任务产出的草稿(由 `write_article` 填充)。 */
+  drafts: AiArticleDraftResult[];
 }
 
 /** 能产出「已入库图片」的工具:从它们的结果里收集封面候选。 */
@@ -2015,6 +2038,7 @@ async function runToolLoop(
 ): Promise<AgentLoopResult> {
   const actions: AiChatAction[] = [];
   const uploadedImageUrls: string[] = [];
+  const drafts: AiArticleDraftResult[] = [];
   const startedAt = Date.now();
   const maxRounds = options.maxRounds;
   const toolRounds = Math.min(options.toolRounds ?? maxRounds, maxRounds);
@@ -2052,6 +2076,18 @@ async function runToolLoop(
   };
 
   /**
+   * 写作任务能用的时间 = 总剩余 - 收尾回复的余量。
+   *
+   * 写作本身就是这一轮的主要产出，不能用取数轮的 `finalReserve`（40%）去卡它，
+   * 否则预算 10 分钟时只肯写 6 分钟；但也不能把预算全吃掉，否则写完之后的
+   * 「已完成」回复会因为超时为 0 直接失败。
+   */
+  ctx.remainingMs = () => {
+    const remaining = remainingBudget();
+    return remaining === undefined ? undefined : Math.max(0, remaining - WRITE_REPLY_RESERVE_MS);
+  };
+
+  /**
    * 本次调用的实际超时 = min(「AI 设置」的值, 调用方给的上限, 预算剩余)。
    *
    * 设置里配的是「单次请求最多等多久」的上限,预算只能把它压得更紧,
@@ -2070,6 +2106,7 @@ async function runToolLoop(
     reply: reply.trim() || fallbackReply(actions),
     actions,
     uploadedImageUrls,
+    drafts,
   });
 
   /** 成文轮:收回工具,按需插入「资料已取完」的提示。 */
@@ -2164,9 +2201,10 @@ async function runToolLoop(
 
     for (const call of toolCalls) {
       emit({ type: 'phase', phase: `正在执行：${call.name}` });
-      const result = await executeTool(ctx, call, actions);
+      const { result, draft } = await executeTool(ctx, call, actions);
       const executed = actions[actions.length - 1];
       if (executed) emit({ type: 'action', action: executed });
+      if (draft) drafts.push(draft);
       collectCoverImage(call.name, result, uploadedImageUrls);
       messages.push({
         role: 'tool',
@@ -2201,19 +2239,27 @@ export async function runAiAgent(
     throw AppError.badRequest('请先输入要交给 AI 处理的内容');
   }
 
-  const lastUserMessage = [...clean].reverse().find((message) => message.role === 'user')?.content;
+  const lastUserMessage = [...clean].reverse().find((message) => message.role === 'user')?.content ?? '';
   const ctx: ToolContext = { env, user, lastUserMessage };
+  // 写作任务的进度直接复用聊天事件流：前端只展示，不再自己接力生成。
+  if (options.onEvent) {
+    ctx.onWriting = (progress) => options.onEvent?.({ type: 'writing', progress });
+  }
   const messages: ChatMessage[] = [
     { role: 'system', content: buildSystemPrompt(context) },
     ...clean,
   ];
   const tools = Object.values(TOOL_ENTRIES).map((entry) => entry.definition);
-  const { reply, actions } = await runToolLoop(ctx, messages, tools, {
+  const result = await runToolLoop(ctx, messages, tools, {
     maxRounds: MAX_ROUNDS,
     budgetMs: options.budgetMs,
     onEvent: options.onEvent,
   });
-  return { reply, actions };
+  return {
+    reply: result.reply,
+    actions: result.actions,
+    ...(result.drafts.length > 0 ? { drafts: result.drafts } : {}),
+  };
 }
 
 /** `runToolAgent` 的选项。 */
@@ -2229,6 +2275,8 @@ export interface ToolAgentOptions {
   toolRounds?: number;
   /** 成文轮改用流式:长文写作绕开 Workers AI 非流式请求的 ~120s 上限。 */
   streamFinal?: boolean;
+  /** 流式事件回调（`streamingEvents` 等价于 `onEvent` 存在）。 */
+  onEvent?: (event: AiChatStreamEvent) => void;
   /** 流式成文轮的超时;省略用「AI 设置」里的 `timeoutMs`。 */
   streamTimeoutMs?: number;
   /**
@@ -2256,6 +2304,10 @@ export async function runToolAgent(
 ): Promise<AgentLoopResult> {
   const allowed = options.tools ? new Set(options.tools) : undefined;
   const ctx: ToolContext = { env, user, lastUserMessage: userMessage, allowedTools: allowed };
+  // 写作任务（`write_article`）的进度与聊天入口共用同一组 SSE 事件。
+  if (options.onEvent) {
+    ctx.onWriting = (progress) => options.onEvent?.({ type: 'writing', progress });
+  }
   const messages: ChatMessage[] = [
     { role: 'system', content: systemPrompt },
     { role: 'user', content: userMessage },
@@ -2271,5 +2323,6 @@ export async function runToolAgent(
     streamFinal: options.streamFinal,
     streamTimeoutMs: options.streamTimeoutMs,
     maxToolResultChars: options.maxToolResultChars,
+    onEvent: options.onEvent,
   });
 }

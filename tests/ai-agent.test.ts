@@ -66,7 +66,7 @@ describe('runToolAgent 工具白名单', () => {
       (tool) => tool.function.name,
     );
     expect(offered).toContain('create_post');
-    expect(offered).toContain('start_article_draft');
+    expect(offered).toContain('write_article');
     expect(offered).toContain('fetch_web_page');
   });
 

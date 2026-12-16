@@ -1,4 +1,6 @@
 import type {
+  AiArticleWritingProgress,
+  AiArticleWriteResult,
   AiChatContext,
   AiChatMessage,
   AiChatResult,
@@ -135,6 +137,105 @@ export async function streamAiChat(
   if (state.error) throw new Error(state.error);
   if (!state.result) throw new Error('AI 连接中断，未收到完整回复，请重试');
   return state.result;
+}
+
+export interface StreamAiWriteOptions {
+  title?: string;
+  hint?: string;
+  sourceMd?: string;
+  /** 已有草稿 id：在它的正文后面接着写。 */
+  postId?: number;
+  illustrationCount?: number;
+  cover?: boolean;
+  coverUrl?: string;
+  /** false 表示只生成正文、不写 posts 表（编辑器「AI 生成正文」用）。 */
+  persist?: boolean;
+  signal?: AbortSignal;
+  /** 服务端写作进度：正文增量、配图/封面/落库阶段。 */
+  onProgress?: (progress: AiArticleWritingProgress) => void;
+}
+
+type WriteStreamEvent = { type: 'writing'; progress: AiArticleWritingProgress };
+
+/**
+ * 前端等待上限。
+ *
+ * 服务端写作任务的总预算是 12 分钟（`ARTICLE_WRITE_BUDGET_MS`），前端必须比它
+ * 多留一点，否则服务端还在写就被自己掐断。断连后服务端仍会把已写内容留在草稿里，
+ * 但用户会看到「已停止」而拿不到结果，所以宁可多等一会儿。
+ */
+export const AI_WRITE_TIMEOUT_MS = 780_000;
+
+/**
+ * 调用 POST /api/ai/write/stream 并消费 SSE。
+ *
+ * 正文分段、配图、封面与落库都在服务端这一次请求里完成，前端只接收进度事件。
+ * 最后必须收到 done 事件才算完成；连接中断会抛错，但服务端已经逐段落库，
+ * 调用方可用同一 `postId` 继续写。
+ */
+export async function streamAiWrite(options: StreamAiWriteOptions): Promise<AiArticleWriteResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_WRITE_TIMEOUT_MS);
+  const outer = options.signal;
+  const onOuterAbort = (): void => controller.abort();
+  if (outer) {
+    if (outer.aborted) controller.abort();
+    else outer.addEventListener('abort', onOuterAbort);
+  }
+
+  try {
+    const res = await fetch('/api/ai/write/stream', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify({
+        title: options.title ?? '',
+        hint: options.hint ?? '',
+        sourceMd: options.sourceMd ?? '',
+        postId: options.postId,
+        illustrationCount: options.illustrationCount ?? 0,
+        cover: options.cover === true,
+        coverUrl: options.coverUrl,
+        ...(options.persist !== undefined ? { persist: options.persist } : {}),
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw await errorFromResponse(res);
+
+    const state: { result: AiArticleWriteResult | null; error: string | null } = {
+      result: null,
+      error: null,
+    };
+    await readSse<WriteStreamEvent | { type: 'done'; result: AiArticleWriteResult } | { type: 'error'; message: string }>(
+      res,
+      (event) => {
+        if (event.type === 'error') {
+          state.error = event.message || '生成失败，请稍后重试';
+        } else if (event.type === 'done') {
+          state.result = event.result;
+        } else if (event.type === 'writing') {
+          options.onProgress?.(event.progress);
+        }
+      },
+    );
+
+    if (state.error) throw new Error(state.error);
+    if (!state.result) throw new Error('AI 连接中断，未收到完整结果，请重试');
+    return state.result;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError' && !outer?.aborted) {
+      throw new Error(
+        `AI 写作超时（已等待 ${Math.round(AI_WRITE_TIMEOUT_MS / 1000)} 秒）；已写内容已逐段落库，可在草稿里继续`,
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener('abort', onOuterAbort);
+  }
 }
 
 export interface StreamAiGenerateOptions {
