@@ -367,7 +367,10 @@ function articleSseStream(chunks: string[]): ReadableStream<Uint8Array> {
  * 最小 Env 桩：AI 设置读默认值，`posts` 插入返回固定 id，其余查询返回空。
  * 同时记录执行过的 SQL，便于断言「某节点失败后没有继续发布」。
  */
-function stubEnv(aiRun: (model: string, inputs: Record<string, unknown>) => unknown) {
+function stubEnv(
+  aiRun: (model: string, inputs: Record<string, unknown>) => unknown,
+  allRows: (query: string) => unknown[] = () => [],
+) {
   const sql: string[] = [];
   const env = {
     DB: {
@@ -378,7 +381,7 @@ function stubEnv(aiRun: (model: string, inputs: Record<string, unknown>) => unkn
             first: async () => ({
               value_json: JSON.stringify({ ...AI_DEFAULTS, enabled: true, provider: 'cloudflare' }),
             }),
-            all: async () => ({ results: [] }),
+            all: async () => ({ results: allRows(query) }),
             run: async () => ({ meta: { last_row_id: 42 } }),
           }),
         };
@@ -739,5 +742,29 @@ describe('工作流引擎', () => {
     expect(result.status).toBe('success');
     expect(result.steps[1]?.detail).toContain('未找到变量');
     expect(result.steps[1]?.detail).toContain('{{outline.text}}');
+  });
+
+  it('发布前按标题查重，命中同名文章时跳过落库', async () => {
+    const { env, sql } = stubEnv(
+      () => articleSseStream(['# 每日早报\n\n正文。']),
+      (query) =>
+        query.includes('SELECT id, slug, title FROM posts')
+          ? [{ id: 7, slug: 'daily-report', title: '每日早报' }]
+          : [],
+    );
+
+    const result = await runAutomationWorkflow(env, stubTask(), [
+      createWorkflowNode('article'),
+      createWorkflowNode('publish', { publishMode: 'publish' }),
+    ]);
+
+    expect(result.status).toBe('success');
+    expect(result.postId).toBe(7);
+    expect(result.postSlug).toBe('daily-report');
+    expect(result.message).toContain('已存在');
+    const publishStep = result.steps.find((step) => step.type === 'publish');
+    expect(publishStep?.detail).toContain('跳过重复发布');
+    expect(sql.some((query) => query.includes('INSERT INTO posts'))).toBe(false);
+    expect(sql.some((query) => query.includes('SELECT id, slug, title FROM posts'))).toBe(true);
   });
 });

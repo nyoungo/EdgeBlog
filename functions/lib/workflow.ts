@@ -41,7 +41,7 @@ import {
 import { buildCoverPrompt, describeCoverImage, generateCoverImage, resolveFallbackCover } from './cover';
 import { nowSql } from './datetime';
 import { withTimeout } from './deadline';
-import { first, run } from './db';
+import { all, first, run } from './db';
 import type { Env, Role, SessionUser } from './env';
 import { AppError } from './errors';
 import { generateImageToMedia } from './image-gen';
@@ -381,6 +381,29 @@ export function resolveAutomationStatus(mode: 'draft' | 'publish'): {
   publish: boolean;
 } {
   return mode === 'publish' ? { status: 'published', publish: true } : { status: 'draft', publish: false };
+}
+
+interface ExistingPostRef {
+  id: number;
+  slug: string;
+  title: string;
+}
+
+/**
+ * 按标题查重（忽略首尾空白与 ASCII 大小写，排除回收站）。
+ *
+ * 不用 LIKE：D1 把 LIKE 模式限制在 50 字节，标题很容易超限；标题相等比较
+ * 也不会误伤大写/slug。命中说明站内已有同名文章，定时任务不应再落重复的一篇。
+ */
+async function findPostByTitle(env: Env, title: string): Promise<ExistingPostRef | null> {
+  const rows = await all<ExistingPostRef>(
+    env,
+    `SELECT id, slug, title FROM posts
+      WHERE deleted_at IS NULL AND lower(trim(title)) = lower(trim(?))
+      ORDER BY id ASC LIMIT 1`,
+    title,
+  );
+  return rows[0] ?? null;
 }
 
 async function createDraftPost(
@@ -954,10 +977,24 @@ async function runNode(
         throw AppError.upstream('发布失败：还没有正文，请把「正文」节点放在「发布」之前');
       }
       const mode = node.publishMode ?? task.publish_mode;
+      const title = ctx.title || deriveExcerpt(task.prompt, 40) || task.name;
+      const duplicate = await findPostByTitle(env, title);
+      if (duplicate) {
+        ctx.postId = duplicate.id;
+        ctx.postSlug = duplicate.slug;
+        setNodeVars(ctx, node, {
+          id: duplicate.id,
+          slug: duplicate.slug,
+          url: publicPostUrl(env, duplicate.slug),
+        });
+        const action = mode === 'publish' ? '发布' : '保存';
+        ctx.notes.push(`同名文章《${duplicate.title}》已存在，已跳过重复${action}`);
+        return { detail: `标题已存在，跳过重复${action}：${duplicate.slug}` };
+      }
       dropInvalidImages(ctx);
       ctx.contentMd = ensureGeneratedImages(ctx.contentMd, ctx.images);
       const { id, slug } = await createDraftPost(env, {
-        title: ctx.title || deriveExcerpt(task.prompt, 40) || task.name,
+        title,
         contentMd: ctx.contentMd,
         coverUrl: ctx.coverUrl,
         columnId: task.column_id,
